@@ -320,7 +320,7 @@ test("a line's solid background and outline become the box behind it", () => {
 
 test("a line box the renderer cannot draw, that changes with state, or for some screens is not written", () => {
   const { output, unsupported, flags } = migrate(`${LINE} { background: linear-gradient(red, blue); outline: 1px dashed red }
-    ${SUNG} { background: red } .blyrics-container:hover > .blyrics--line:not(:hover) { outline: initial }
+    ${LINE}.blyrics--paused { background: red } .blyrics-container:hover > .blyrics--line:not(:hover) { outline: initial }
     @media (max-width: 600px) { ${LINE} { background: none } }
     .blyrics--line[data-agent="v2"] { background: var(--set-elsewhere) }`);
   assert.doesNotMatch(output, /--blyrics-line-(?:bg|border)/);
@@ -712,7 +712,7 @@ test("a hover border colour needs the border the line draws at rest, and keeps i
 });
 
 test("a ::after variable left on the word's own settles the old note, and only rules for every state count", () => {
-  const { flags, settles } = migrate(`.blyrics--word { --blyrics-glow-color: transparent } .blyrics--word::after { --blyrics-glow-color: white }`);
+  const { flags, settles } = migrate(`.blyrics--word { --blyrics-lyric-active-color: red } .blyrics--word::after { --blyrics-lyric-active-color: white }`);
   assert.deepEqual(settles, ["var-on-pseudo"]);
   assert.equal(flags.length, 1);
   const { rules } = migrate(`.blyrics--line.blyrics--active .blyrics--word { --blyrics-glow-color: blue } .blyrics--word::after { --blyrics-glow-color: white }`);
@@ -749,9 +749,9 @@ test("a hover colour on a rest border that is not solid, or only some lines have
 });
 
 test("a ::after variable is not copied over the word's own on some screens", () => {
-  const { output, flags } = migrate(`@media (max-width: 600px) { .blyrics--word { --blyrics-glow-color: red } } .blyrics--word::after { --blyrics-glow-color: white }`);
+  const { output, flags } = migrate(`@media (max-width: 600px) { .blyrics--word { --blyrics-lyric-active-color: red } } .blyrics--word::after { --blyrics-lyric-active-color: white }`);
   assert.doesNotMatch(output, /WebGL renderer \(begin\)/);
-  assert.ok(flags.some((flag) => flag.message.startsWith("The theme sets --blyrics-glow-color on the word itself too")));
+  assert.ok(flags.some((flag) => flag.message.startsWith("The theme sets --blyrics-lyric-active-color on the word itself too")));
 });
 
 test("a hover border colour maps onto a rest border under the container's guards", () => {
@@ -769,4 +769,154 @@ test("text keeps its pin where a more specific state shadow does not reach it", 
     .blyrics--line[data-agent="v2"].blyrics--active .blyrics--word { text-shadow: 0 0 6px red }`);
   assert.equal(rules[".blyrics--word"]["--blyrics-active-text-shadow"], "0 0 2px black");
   assert.deepEqual(rules['.blyrics--line[data-agent="v2"] .blyrics--word'], { "--blyrics-active-text-shadow": "0 0 6px red" });
+});
+
+test("the line-scroll settings are read, but for the translates, the end easings and the per-line variables", () => {
+  const read = `/* blyrics-line-scroll-duration = calc(600ms + var(--blyrics-line-scroll-abs-relative-index) * 20ms);
+    blyrics-line-scroll-above-start-easing = linear; blyrics-line-scroll-timing-function = ease-out; */
+    .blyrics-container { --blyrics-line-scroll-active-duration: 500ms }`;
+  assert.deepEqual(migrate(read).flags, []);
+  const { flags } = migrate(`/* blyrics-line-scroll-translate-y-end = 4px;
+    blyrics-line-scroll-below-end-easing = linear;
+    blyrics-line-scroll-above-duration = calc(var(--blyrics-line-scroll-delta-px) * 2ms); */
+    .blyrics-container { --blyrics-line-scroll-index: 2 }
+    ${LINE} { transition-delay: calc(var(--blyrics-line-scroll-relative-index) * 20ms) }`);
+  const where = (text) => flags.find((flag) => flag.message.includes(text))?.where.sort();
+  assert.deepEqual(where("translate-y and end-easing settings"), ["L1", "L2"]);
+  assert.deepEqual(where("`-delta-px` and `-distance-px` were set"), ["L3", "L4"]);
+  assert.deepEqual(where("mean something in those settings' values"), ["L5"]);
+});
+
+test("a translation's and a romanization's own colour, opacity and display are drawn", () => {
+  const { flags, unsupported } = migrate(`.blyrics--translated { color: #fffa; opacity: .6 } .blyrics--romanized { color: #fff8; opacity: .5 } .blyrics--line > .blyrics--translated { display: none }`);
+  assert.deepEqual([flags, unsupported], [[], []]);
+  // Only as a line not being sung has them; a background on a translation is not drawn at all.
+  const stated = migrate(`${LINE}:not(.blyrics--active) .blyrics--translated { opacity: .3 } ${LINE}.blyrics--paused .blyrics--romanized { color: gray } .blyrics--translated { background: #0004 }`);
+  assert.deepEqual(stated.unsupported.map((u) => [u.code, u.where.length]), [["state-decoration", 2], ["paint", 1]]);
+});
+
+test("lines and translations keep their spacing, but words and spacing by state do not", () => {
+  const { flags, unsupported } = migrate(`${LINE} { padding: 1rem 0; margin: 2px } .blyrics--translated { padding-top: 4px } .blyrics--word { margin: 0 2px } ${SUNG} { padding: 3rem 0 }`);
+  assert.deepEqual(flags.map((flag) => [flag.code, flag.where]), [["word-spacing", [".blyrics--word"]]]);
+  assert.deepEqual(unsupported.map((u) => [u.code, u.where]), [["state-spacing", [SUNG]]]);
+});
+
+test("a line's alignment and the credits' colour when focused are not reported", () => {
+  const { flags, unsupported } = migrate(`.blyrics--line[data-agent="v2"] { text-align: right } .blyrics-container > div.blyrics-credits { color: gray }
+    .blyrics-container[data-credits-focused] > div.blyrics-credits { color: white; opacity: .9 }`);
+  assert.deepEqual([flags, unsupported], [[], []]);
+});
+
+test("a glow colour on the word's ::after is read there, so a word's own or one for some screens needs no note", () => {
+  const { output, flags, settles } = migrate(`.blyrics--word { --blyrics-glow-color: transparent } .blyrics--word[data-long-word] { --blyrics-glow-color: red }
+    .blyrics--word[data-long-word]::after { --blyrics-glow-color: white } @media (max-width: 600px) { .blyrics--word::after { --blyrics-glow-color: blue } }`);
+  assert.doesNotMatch(output, /WebGL renderer \(begin\)/);
+  assert.deepEqual(flags, []);
+  // The old engine's note about the long-word highlight still stands for the current renderer.
+  assert.deepEqual(settles, []);
+});
+
+test("the sung line's box becomes the active box", () => {
+  const { rules, flags, unsupported } = migrate(`.blyrics--line { background: rgb(255 255 255 / .06); border: 1px solid transparent }
+    .blyrics--line.blyrics--active, .blyrics--line.blyrics--animating { background: rgb(255 255 255 / .12); border-color: rgb(255 255 255 / .2) }
+    .blyrics-container:has(.blyrics--active) > :is(.blyrics--active, .blyrics--animating)[data-agent="v2"] { outline: 2px solid red }`);
+  assert.deepEqual(rules[".blyrics--line"], { "--blyrics-line-bg-color": "rgb(255 255 255 / .06)", "--blyrics-line-active-bg-color": "rgb(255 255 255 / .12)", "--blyrics-line-active-border-color": "rgb(255 255 255 / .2)", "--blyrics-line-border-width": "1px" });
+  assert.deepEqual(rules['.blyrics-container > [data-agent="v2"]'], { "--blyrics-line-active-border-color": "red", "--blyrics-line-border-width": "2px" });
+  assert.deepEqual([flags, unsupported], [[], []]);
+  // A sung line that clears the box clears it while sung.
+  assert.deepEqual(migrate(`${LINE} { background: #fff1 } ${LINE}.blyrics--active { background: none }`).rules[LINE], { "--blyrics-line-bg-color": "#fff1", "--blyrics-line-active-bg-color": "transparent" });
+});
+
+test("a sung box that a box at rest outweighs, for some screens, or on a border not drawn at rest is left to the author", () => {
+  for (const [css, note] of [
+    [`${LINE} { background: none } .blyrics--active { background: red }`, "outweighs the one it gives the line being sung"],
+    [`@media (max-width: 600px) { ${SUNG} { background: red } }`, "applies to only some screens"],
+    [`${SUNG} { border-color: red }`, "colours a border the line does not draw at rest"],
+    [`${SUNG} { background: var(--set-elsewhere) }`, "Could not read"],
+  ]) {
+    const { output, flags } = migrate(css);
+    assert.doesNotMatch(output, /--blyrics-line-active-/, css);
+    assert.ok(flags.some((flag) => flag.message.includes(note)), css);
+  }
+  // The line after the sung one is not the sung line.
+  assert.deepEqual(migrate(`${SUNG} + .blyrics--line { background: red }`).unsupported.map((u) => u.code), ["state-box"]);
+});
+
+test("the sung line's translation and romanization colours become their active colours", () => {
+  const { rules, flags, unsupported } = migrate(`:root { --ro: #fffb } .blyrics--line .blyrics--translated { color: gray }
+    .blyrics--line.blyrics--active > .blyrics--translated { color: rgb(255 255 255 / .85) } .blyrics-container > .blyrics--active .blyrics--romanized { color: var(--ro) }`);
+  assert.deepEqual(rules[".blyrics--line > .blyrics--translated"], { "--blyrics-translated-active-color": "rgb(255 255 255 / .85)" });
+  assert.deepEqual(rules[".blyrics-container > .blyrics--line .blyrics--romanized"], { "--blyrics-romanized-active-color": "var(--ro)" });
+  assert.deepEqual([flags, unsupported], [[], []]);
+  const both = migrate(`.blyrics--line:is(.blyrics--active, .blyrics--animating) :is(.blyrics--translated, .blyrics--romanized) { color: white }`).rules;
+  assert.deepEqual([both[".blyrics--line .blyrics--translated"], both[".blyrics--line .blyrics--romanized"]], [{ "--blyrics-translated-active-color": "white" }, { "--blyrics-romanized-active-color": "white" }]);
+});
+
+test("a sung translation colour that the colour at rest outweighs, or that cannot be read, is left to the author", () => {
+  for (const [css, note] of [
+    [`.blyrics--line .blyrics--translated { color: gray !important } ${SUNG} .blyrics--translated { color: white }`, "outweighs"],
+    [`${SUNG} .blyrics--romanized { color: currentColor }`, "Could not read"],
+    [`.blyrics-container { --blyrics-translated-active-color: red } ${SUNG} .blyrics--translated { color: white }`, "already sets"],
+  ]) {
+    const { output, flags } = migrate(css);
+    assert.doesNotMatch(output, /WebGL renderer \(begin\)/, css);
+    assert.ok(flags.some((flag) => flag.message.includes(note)), css);
+  }
+  assert.deepEqual(migrate(`${SUNG} + .blyrics--line .blyrics--translated { color: red }`).unsupported.map((u) => u.code), ["state-decoration"]);
+});
+
+test("an instrumental icon hidden or dimmed while its break is not playing takes the idle opacity", () => {
+  const idle = (css) => migrate(css).rules[".blyrics-container"]?.["--blyrics-instrumental-idle-opacity"];
+  assert.equal(idle(`.blyrics--instrumental:not(.blyrics--active) .blyrics--instrumental-icon { opacity: 0 }`), "0");
+  assert.equal(idle(`.blyrics--instrumental-icon { opacity: .3 } .blyrics--instrumental.blyrics--animating .blyrics--instrumental-icon { opacity: 1 }`), "0.3");
+  // A note the theme draws itself, which becomes the icon.
+  assert.equal(idle(`.blyrics--instrumental.blyrics--line::after { content: "♫"; opacity: .2 } .blyrics--active.blyrics--instrumental.blyrics--line::after { opacity: 1 }`), "0.2");
+  const { flags } = migrate(`.blyrics--instrumental:not(.blyrics--active) .blyrics--instrumental-icon { opacity: 0 }`);
+  assert.deepEqual(flags, []);
+});
+
+test("an icon dimmed while its break plays, or on only some lines, is left to the author", () => {
+  for (const [css, note] of [
+    [`.blyrics--instrumental-icon { opacity: .3 } ${SUNG} .blyrics--instrumental-icon { opacity: .8 }`, "has an opacity of 0.8"],
+    [`[data-agent="v2"] .blyrics--instrumental-icon { opacity: .5 } .blyrics--instrumental:not(.blyrics--active) .blyrics--instrumental-icon { opacity: 0 }`, "only some screens, views or lines"],
+  ]) {
+    const { output, flags } = migrate(css);
+    assert.doesNotMatch(output, /--blyrics-instrumental-idle-opacity/, css);
+    assert.ok(flags.some((flag) => flag.message.includes(note)), css);
+    assert.ok(flags.some((flag) => flag.code === "icon-opacity"), css);
+  }
+});
+
+test("hiding the DOM renderer's icon does not hide the WebGL renderer's", () => {
+  // The theme's note becomes the icon, which the WebGL renderer draws whatever the class's `display`.
+  assert.deepEqual(migrate(`.blyrics--instrumental .blyrics--instrumental-icon { display: none !important } .blyrics--instrumental.blyrics--line::after { content: "♫" }`).flags, []);
+  // With no note of its own, the theme hid the icon, which the WebGL renderer still draws.
+  const { flags } = migrate(`.blyrics--instrumental-icon { display: none !important }`);
+  assert.deepEqual(flags.map((flag) => [flag.code, flag.message.includes("--blyrics-instrumental-idle-opacity: 0")]), [["display-none", true]]);
+});
+
+test("the note's fill fade is read", () => {
+  const { flags } = migrate(`.blyrics-container { --blyrics-instrumental-fill-fade-duration: 300ms; --blyrics-instrumental-fill-fade-easing: linear; --blyrics-instrumental-fill-easing: ease-in }`);
+  assert.deepEqual(flags.map((flag) => [flag.code, flag.where]), [["dead-var", ["L1"]]]);
+  assert.ok(flags[0].message.includes("`-fill-fade-easing`"));
+});
+
+test("an opacity the note dims to where its pulse swells becomes the pulse opacity", () => {
+  const pulse = (frames) => migrate(`${NOTE_PULSE} @keyframes note-pulse { ${frames} }`);
+  const { rules, flags } = pulse("0%, 100% { transform: scale(1) } 50% { transform: scale(1.1); opacity: .6 }");
+  assert.deepEqual(rules[".blyrics-container"], { "--blyrics-instrumental-icon": '"♫"', "--blyrics-instrumental-pulse-scale": "1.1", "--blyrics-instrumental-pulse-opacity": "0.6" });
+  assert.deepEqual(flags, []);
+  assert.equal(pulse("50% { opacity: .5 }").rules[".blyrics-container"]["--blyrics-instrumental-pulse-opacity"], "0.5");
+  // Dimmed at another stop than the swell, or at the ends: only the scale carries over.
+  for (const frames of ["0%, 100% { transform: scale(1) } 50% { transform: scale(1.1) } 25% { opacity: .5 }", "0%, 100% { opacity: .6 } 50% { transform: scale(1.1); opacity: 1 }"]) {
+    const { rules: only, flags: noted } = pulse(frames);
+    assert.equal(only[".blyrics-container"]["--blyrics-instrumental-pulse-opacity"], undefined, frames);
+    assert.ok(noted.some((flag) => flag.message.includes("An opacity carries over only when")), frames);
+  }
+});
+
+test("a text shadow on the line after the sung one is not the sung line's", () => {
+  const { output, unsupported } = migrate(`${SUNG} + .blyrics--line { text-shadow: 0 0 2px red }`);
+  assert.doesNotMatch(output, /--blyrics-active-text-shadow/);
+  assert.deepEqual(unsupported.map((u) => u.code), ["state-shadow"]);
 });

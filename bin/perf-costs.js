@@ -242,7 +242,7 @@ export const FEATURES = [
     reason: "drawn every frame over each boxed line's whole area",
     tip: null,
     detect: (theme) => {
-      const found = theme.declared(/^--blyrics-line-(?:hover-)?(?:bg|border)-color$/).filter((d) => !theme.clear(d.value)).map(theme.where);
+      const found = theme.declared(/^--blyrics-line-(?:hover-|active-)?(?:bg|border)-color$/).filter((d) => !theme.clear(d.value)).map(theme.where);
       return found.length ? found : null;
     },
   },
