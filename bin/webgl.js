@@ -15,9 +15,13 @@
 // `-saturate` and `-brightness` lists beside it, of values for the sung line,
 // then 1, 2, 3... lines away. The hovered line and its colour, the other lines
 // while the reader browses, a word's pose until it is sung, its opacity once
-// sung, a static text shadow, the romanization's background, the instrumental
-// icon and its pulse, and the no-lyrics message and its icon each have a
-// variable too, and a cap on the letters of a held word has a comment setting.
+// sung, a static text shadow, the box behind a line and the colours of its
+// translations while it is sung, the romanization's background, the
+// instrumental icon, its pulse and its opacity while idle, and the no-lyrics
+// message and its icon each have a variable too, and a cap on the letters of a
+// held word has a comment setting. Some paint is read back from the stylesheet
+// as it is at rest: translations' and romanizations' colour, opacity and
+// `display`, lines' alignment and spacing, the icon's size, the credits' colour.
 // This pass reads the theme's rules and writes those, which the current DOM
 // renderer ignores, so the theme keeps working on both.
 //
@@ -44,6 +48,19 @@ const BLOCK_BEGIN = "/* create-bl-theme migrate: WebGL renderer (begin) */";
 const BLOCK_END = "/* create-bl-theme migrate: WebGL renderer (end) */";
 const BLOCK = new RegExp(`${escapeRegExp(BLOCK_BEGIN)}[\\s\\S]*?${escapeRegExp(BLOCK_END)}`);
 
+/**
+ * The line-scroll settings the WebGL renderer does not read, as a comment setting (`blyrics-…`) or
+ * as the custom property the DOM renderer gave each line (`--blyrics-…`). It reads the durations,
+ * the timing function and the start easings.
+ */
+const UNREAD_SCROLL_SETTING = /(?<![\w-])(?:--)?blyrics-line-scroll-(?:(?:above|active|below)-)?(?:translate-y-(?:start|end)|end-easing)\b/g;
+const UNREAD_SCROLL_SETTING_MESSAGE =
+  "The `blyrics-line-scroll-*` translate-y and end-easing settings are not read by the WebGL renderer, which glides each line the whole way with one easing. Its durations, `blyrics-line-scroll-timing-function` and the start easings are read.";
+/** Per-line variables the DOM renderer set for its scroll animation, which the WebGL renderer never sets. */
+const UNSET_SCROLL_VARIABLE = /--blyrics-line-scroll-(?:index|active-index|delta-px|distance-px)\b|--blyrics-lyric-scroll-duration\b/g;
+const UNSET_SCROLL_VARIABLE_MESSAGE =
+  "`--blyrics-line-scroll-index`, `-active-index`, `-delta-px` and `-distance-px` were set on each line by the DOM renderer for its scroll animation, and `--blyrics-lyric-scroll-duration` is read by neither renderer. The WebGL renderer sets none of them, so a line-scroll setting that uses one falls back to 750ms. Its glide is timed by the `blyrics-line-scroll-*` duration and easing comment settings, which can be a `calc()` of `--blyrics-line-scroll-abs-relative-index`, `-relative-index` and `-side`.";
+
 /** Variables only the DOM renderer read. */
 const DEAD_VARIABLES = [
   {
@@ -57,9 +74,9 @@ const DEAD_VARIABLES = [
       "`--blyrics-line-enter/exit-transform-*` are not read by the WebGL renderer. Lines grow and shrink with `--blyrics-active-scale` (sung) and `--blyrics-scale` (the rest), timed by `--blyrics-scale-transition-duration` and `--blyrics-line-enter-easing` / `--blyrics-line-exit-easing`.",
   },
   {
-    pattern: /--blyrics-instrumental-(?:wave-path-(?:high|low)|wave-transform-(?:from|to)|fill-transform-(?:from|to)|fill-easing|fill-fade-easing|wave-easing|wave-oscillation-easing)\b/g,
+    pattern: /--blyrics-instrumental-(?:wave-path-(?:high|low)|wave-transform-(?:from|to)|fill-transform-(?:from|to)|fill-easing|wave-easing|wave-oscillation-easing)\b/g,
     message:
-      "The WebGL renderer draws the instrumental note itself and does not read this variable. `--blyrics-instrumental-icon` picks the note, the dots or a character, and its colours follow the lyric colours; `--blyrics-instrumental-fill-fade-duration`, `--blyrics-instrumental-wave-oscillation-duration` and `--blyrics-animate-instrumental` still apply.",
+      "The WebGL renderer draws the instrumental note itself and does not read this variable. `--blyrics-instrumental-icon` picks the note, the dots or a character, and its colours follow the lyric colours; `--blyrics-instrumental-fill-fade-duration` and `-fill-fade-easing` (how its fill fades in as the break starts), `--blyrics-instrumental-wave-oscillation-duration` and `--blyrics-animate-instrumental` still apply.",
   },
   {
     pattern: /--blyrics-word-wobble-end-easing\b/g,
@@ -71,9 +88,18 @@ const DEAD_VARIABLES = [
     message: "`--blyrics-image-glow-opacity-*` is not read by the WebGL renderer.",
   },
   {
-    pattern: /--blyrics-line-scroll-[a-z-]+|--blyrics-lyric-scroll-duration\b/g,
+    pattern: UNREAD_SCROLL_SETTING,
+    message: UNREAD_SCROLL_SETTING_MESSAGE,
+  },
+  {
+    pattern: UNSET_SCROLL_VARIABLE,
+    message: UNSET_SCROLL_VARIABLE_MESSAGE,
+  },
+  {
+    // The settings' values can use these; rules on lyric elements cannot.
+    pattern: /--blyrics-line-scroll-(?:abs-relative-index|relative-index|side)\b/g,
     message:
-      "The per-line `--blyrics-line-scroll-*` variables were set by the DOM renderer for its scroll animation; the WebGL renderer glides the view itself. Its timing is `--blyrics-lyric-scroll-timing-function`, `--blyrics-scroll-timing-offset` and `--blyrics-target-scroll-pos-ratio`.",
+      "`--blyrics-line-scroll-relative-index`, `-abs-relative-index` and `-side` are set only while the WebGL renderer works out the `blyrics-line-scroll-*` comment settings, so they mean something in those settings' values (`/* blyrics-line-scroll-duration = calc(…); */`), not in rules on lyric elements.",
   },
   {
     pattern: /var\(\s*--blyrics-duration\b/g,
@@ -156,6 +182,7 @@ export function migrateForWebgl(source, css) {
     ...words.groups,
     ...textShadows(rules, authored, review, unsupported, cover),
     ...romanizedBackgrounds(rules, authored, review, unsupported, cover),
+    ...decorationColors(rules, customs, authored, review, cover),
     ...boxes.groups,
     ...pseudo.groups,
     ...noLyrics.groups,
@@ -181,6 +208,11 @@ export function migrateForWebgl(source, css) {
     const word = /\.blyrics--word\b|\.blyrics--letter\b|\.blyrics-word-highlight\b/.test(lastCompound(selector));
     const otherFilter = property === "filter" && OTHER_FILTER.test(value);
     const lineFilter = property === "filter" && /\b(?:contrast|grayscale|sepia|hue-rotate|invert|drop-shadow)\s*\(/.test(value);
+    const subject = simples(lastCompound(selector));
+    // Translations and romanizations: their colour, opacity and `display` are read, at rest.
+    const decoration = subject.includes(".blyrics--translated") || subject.includes(".blyrics--romanized");
+    const credits = subject.some((s) => /^\.blyrics-credits(?:__text)?$/.test(s));
+    const icon = subject.includes(".blyrics--instrumental-icon");
 
     if (compounds(selector).some((part) => isHovered(part.compound)) && /^(?:opacity|filter|transform|scale|color|background|text-shadow|outline$|outline-color$|border$|border-color$|box-shadow$)/.test(property)) {
       if (/^(?:outline|outline-color|border|border-color|box-shadow)$/.test(property) && drawsNothing(value)) return;
@@ -205,6 +237,12 @@ export function migrateForWebgl(source, css) {
         if (word) {
           if (/^(?:1|100%|none)$/.test(value)) return;
           unsupported.push({ line, code: "word-opacity", message: "Opacity or filters on single words are not drawn. Words are shown in `--blyrics-lyric-inactive-color` until sung and `--blyrics-lyric-active-color` while sung, which can carry an alpha, and sung words in the line being sung fade to `--blyrics-word-past-opacity`." });
+        } else if (decoration && property === "opacity") {
+          if (isStateful(selector)) unsupported.push({ line, code: "state-decoration", message: STATE_DECORATION });
+        } else if (credits && property === "opacity") {
+          return;
+        } else if (icon && property === "opacity") {
+          flags.push({ line, code: "icon-opacity", message: "The instrumental icon's own opacity is not drawn. Its opacity while its break is not playing is `--blyrics-instrumental-idle-opacity`, and at the swell of its pulse `--blyrics-instrumental-pulse-opacity` (both on `.blyrics-container`, written above where this theme's rules could be read)." });
         } else if (lineFilter) {
           unsupported.push({ line, code: "line-filter", message: "Line filters other than `blur()`, `saturate()` and `brightness()` are not drawn by the WebGL renderer." });
         } else {
@@ -219,6 +257,11 @@ export function migrateForWebgl(source, css) {
         return;
       case "color":
       case "-webkit-text-fill-color":
+        // Drawn: a translation's or romanization's own colour, and the credits'.
+        if (property === "color" && (decoration || credits)) {
+          if (decoration && isStateful(selector)) unsupported.push({ line, code: "state-decoration", message: STATE_DECORATION });
+          return;
+        }
         flags.push({ line, code: "color", message: "Colours on lyric elements are read from variables, not `color`: `--blyrics-lyric-inactive-color` (not yet sung), `--blyrics-lyric-active-color` (sung), `--blyrics-glow-color` and `--blyrics-translated-color`. Set them in the same rule to colour these elements; they resolve per element, so selectors such as `[data-agent=\"v2\"]` still work." });
         return;
       case "animation":
@@ -235,7 +278,7 @@ export function migrateForWebgl(source, css) {
           line,
           code: "paint",
           message: simples(lastCompound(selector)).includes(".blyrics--romanized")
-            ? `\`${property}\` on romanizations is drawn only as a colour, from \`--blyrics-romanized-bg-color\` (the rounded box behind them); an image or gradient is not drawn by the WebGL renderer.`
+            ? `\`${property}\` on romanizations is drawn only as a colour, in the rounded box behind them (\`--blyrics-romanized-bg-color\`). The WebGL renderer draws no image or gradient there: it draws its default box in their place.`
             : `\`${property}\` on lyric elements is not drawn by the WebGL renderer ${PAINTS}.`,
         });
         return;
@@ -264,15 +307,23 @@ export function migrateForWebgl(source, css) {
       case "margin-top":
       case "margin-bottom":
       case "margin-block":
-        if (/\.blyrics--(?:line|word)\b|\.blyrics-container\s*>\s*(?:div|\*)/.test(lastCompound(selector)) || /\.blyrics-container\s*>\s*(?:div|\*)\s*$/.test(selector)) {
-          flags.push({ line, code: "line-spacing", message: "The WebGL renderer sets the padding and margin of lines and words itself, so they line up with what it draws. The space around each line is `--blyrics-padding` (set it on `.blyrics-container`, or on lines to vary it)." });
+        // Lines and translations keep the theme's spacing, as in the DOM renderer; words do not.
+        if (subject.includes(".blyrics--word")) {
+          flags.push({ line, code: "word-spacing", message: "The WebGL renderer sets the padding and margin of words itself, so they line up with what it draws. Space lines with their own padding and margin, or `--blyrics-padding`." });
+        } else if (isStateful(selector) && (decoration || subject.some((s) => s === ".blyrics--line" || STATE.test(s)) || /\.blyrics-container\s*>\s*(?:div|\*)\s*$/.test(selector))) {
+          unsupported.push({ line, code: "state-spacing", message: "Spacing that changes when a line is sung, paused or hovered does not apply in the WebGL renderer, which lays every line out as it is at rest." });
         }
         return;
       case "visibility":
         flags.push({ line, code: "visibility", message: "To hide lines, end an opacity list with 0 (for example `--blyrics-line-opacity-after: 1 0.6 0`)." });
         return;
       case "display":
-        if (/^none\b/.test(value)) {
+        if (/^none\b/.test(value) && decoration) {
+          // Dropped from the layout, and so from what is drawn, as in the DOM renderer.
+          if (isStateful(selector)) unsupported.push({ line, code: "state-decoration", message: STATE_DECORATION });
+        } else if (/^none\b/.test(value) && icon) {
+          flags.push({ line, code: "display-none", message: "`display: none` on `.blyrics--instrumental-icon` does not show in the WebGL renderer, which draws its instrumental icon whatever the theme's `display` (its `width`, `height` and margins still size it). `--blyrics-instrumental-idle-opacity: 0` on `.blyrics-container` hides it while its break is not playing." });
+        } else if (/^none\b/.test(value)) {
           flags.push({ line, code: "display-none", message: "`display: none` on lyric elements removes them from the layout the renderer measures, so they are neither drawn nor scrolled to. Hide lines with an opacity list instead, unless removing them is the intent." });
         }
         return;
@@ -283,6 +334,16 @@ export function migrateForWebgl(source, css) {
   const text = blankComments(withoutBlock(source));
   for (const dead of DEAD_VARIABLES) {
     for (const m of text.matchAll(dead.pattern)) flags.push({ line: `L${lineOf(text, m.index)}`, code: "dead-var", message: dead.message });
+  }
+  // The line-scroll comment settings are read, but for the translates and end easings, and the
+  // per-line variables their values could use in the DOM renderer.
+  const commented = withoutBlock(source);
+  for (const comment of commented.matchAll(/\/\*[\s\S]*?\*\//g)) {
+    for (const m of comment[0].matchAll(/(blyrics-line-scroll-[\w-]+)\s*=\s*([^;]*);/g)) {
+      const at = `L${lineOf(commented, comment.index + m.index)}`;
+      if (new RegExp(UNREAD_SCROLL_SETTING.source).test(m[1])) flags.push({ line: at, code: "dead-setting", message: UNREAD_SCROLL_SETTING_MESSAGE });
+      else if (new RegExp(UNSET_SCROLL_VARIABLE.source).test(m[2])) flags.push({ line: at, code: "dead-setting", message: UNSET_SCROLL_VARIABLE_MESSAGE });
+    }
   }
 
   return { output, changes, flags: group(flags), unsupported: group(unsupported), settles: pseudo.settles };
@@ -328,11 +389,12 @@ function withBlock(source, groups, settings = []) {
     .filter(([, properties]) => properties.length > 0)
     .map(([selector, properties]) => `${and(properties)} on \`${selector}\``);
   const hover = (name) => name.includes("-hover-") || name.endsWith("-browsing");
-  const box = (name) => /^--blyrics-line-(?:hover-)?(?:bg|border)-/.test(name);
+  const box = (name) => /^--blyrics-line-(?:hover-|active-)?(?:bg|border)-/.test(name);
   const lines = names.some((name) => name.startsWith("--blyrics-line-") && !hover(name) && !box(name));
   const words = names.some((name) => name.startsWith("--blyrics-word-"));
+  const translations = names.some((name) => /^--blyrics-(?:translated|romanized)-active-color$/.test(name));
   const instrumental = names.some((name) => name.startsWith("--blyrics-instrumental-"));
-  const checks = [lines && "the fade", names.some(box) && "the boxes behind lines", names.some(hover) && "the hover", (words || settings.length > 0) && "the words", instrumental && "the instrumental icon"].filter(Boolean);
+  const checks = [lines && "the fade", names.some(box) && "the boxes behind lines", names.some(hover) && "the hover", (words || settings.length > 0) && "the words", translations && "the translations", instrumental && "the instrumental icon"].filter(Boolean);
   const listed = [names.join(", "), settings.length && `the comment setting${settings.length > 1 ? "s" : ""} ${settings.map((setting) => `\`${setting}\``).join(", ")}`].filter(Boolean);
   return {
     output,
@@ -582,6 +644,12 @@ function lineCandidates(rules, customs, sync, review) {
     }
   }
   return out;
+}
+
+/** Whether declaration `a` beats `b` on an element both apply to. */
+function outweighs(a, b) {
+  const order = compareSpecificity(a.specificity, b.specificity);
+  return a.important !== b.important ? a.important : order > 0 || (order === 0 && a.order > b.order);
 }
 
 function winner(candidates) {
@@ -1133,6 +1201,34 @@ function withoutRestingState(selector) {
   return joinCompounds(parts);
 }
 
+/**
+ * The selector a rule for the line being sung, or for something in it, is to be written under,
+ * without the state: `.blyrics--line.blyrics--active .blyrics--translated` is
+ * `.blyrics--line .blyrics--translated`. Null when it picks by more than that: a line beside the sung
+ * one (`.blyrics--active + .blyrics--line`), a word's state, a paused or hovered line, the reader
+ * scrolling, or no sung line at all.
+ */
+function sungScope(selector) {
+  const found = new Set(
+    expandIs(selector).map((one) => {
+      const parts = compounds(one);
+      const stated = parts.flatMap((part, i) => (simples(part.compound).some((s) => STATE.test(s)) ? [i] : []));
+      if (stated.length !== 1) return null;
+      const [at] = stated;
+      const own = simples(parts[at].compound);
+      // The state is on the line itself, not on a word or a line beside the one picked.
+      if (own.some((s) => s.startsWith(".blyrics") && !STATE.test(s) && !/^\.blyrics--(?:line|instrumental)$/.test(s))) return null;
+      if (parts.slice(at).some((part) => /^[+~]$/.test(part.combinator))) return null;
+      const kept = own.filter((s) => !STATE.test(s)).join("") || ".blyrics--line";
+      const rest = joinCompounds(parts.map((part, i) => (i === at ? { ...part, compound: kept } : part)));
+      return isStateful(rest) ? null : plainSelector(withoutRestingState(rest));
+    })
+  );
+  return found.size === 1 && !found.has(null) ? [...found][0] : null;
+}
+
+const STATE_DECORATION =
+  "A translation's or romanization's colour, opacity or `display` that changes with state (its line sung, paused or hovered, the reader scrolling) does not carry over: the WebGL renderer reads them as a line not being sung has them, and draws that in every state. The colour they take while their line is sung is `--blyrics-translated-active-color` / `--blyrics-romanized-active-color` (written above where this theme's rules could be read).";
 const STATE_SHADOW = "A text shadow that changes when a single word is sung, while the reader scrolls or while the mouse is over the lyrics does not show. The WebGL renderer draws `--blyrics-text-shadow`, with `--blyrics-active-text-shadow` on the line being sung and `--blyrics-line-hover-text-shadow` on the line under the mouse.";
 
 /** Elements whose text the renderer draws, which a text shadow reaches. */
@@ -1167,17 +1263,20 @@ function shadowState(selector) {
       }
       let sung = false;
       let word = false;
-      parts = parts.map((part) => {
+      let beside = false;
+      parts = parts.map((part, i, all) => {
         const own = simples(part.compound);
         const kept = own.filter((s) => !STATE.test(s));
         if (kept.length === own.length) return part;
         // A sung word is a word state, which shadows are not told apart by.
         word ||= own.some((s) => /^\.blyrics(?:--word|--letter|-line-synced-word)$/.test(s));
+        // A line beside the sung one is a line at some distance, which they are not told apart by either.
+        beside ||= all.slice(i).some((p) => /^[+~]$/.test(p.combinator));
         sung = true;
         return { ...part, compound: kept.join("") || ".blyrics--line" };
       });
       const rest = joinCompounds(parts);
-      if (word || isStateful(rest) || (state === "active" && !sung)) return null;
+      if (word || beside || isStateful(rest) || (state === "active" && !sung)) return null;
       return JSON.stringify(state === "hover" && sung ? { state: "sung-hover" } : { state, selector: plainSelector(withoutRestingState(rest)) });
     })
   );
@@ -1280,7 +1379,11 @@ function textShadows(rules, authored, review, unsupported, cover) {
 
 /**
  * `--blyrics-romanized-bg-color` from each static `background` or `background-color` on a
- * romanization, under the same selector.
+ * romanization, under the same selector. The renderer reads that background off the stylesheet
+ * too, but once, from a bare romanization in a bare line, so a rule for some lines
+ * (`[data-agent="v2"] .blyrics--romanized`) or one naming the element (`div.blyrics--romanized`)
+ * does not reach it there; the variable is read from each romanization, and agrees with it where
+ * both apply.
  */
 function romanizedBackgrounds(rules, authored, review, unsupported, cover) {
   const found = [];
@@ -1312,6 +1415,78 @@ function romanizedBackgrounds(rules, authored, review, unsupported, cover) {
   return dedupe(found).map((f) => ({ selector: f.selector, declarations: [`${name}: ${f.value}${f.important ? " !important" : ""};`] }));
 }
 
+const DECORATIONS = { ".blyrics--translated": ["translation", "--blyrics-translated-active-color"], ".blyrics--romanized": ["romanization", "--blyrics-romanized-active-color"] };
+
+/**
+ * `--blyrics-translated-active-color` and `--blyrics-romanized-active-color`, from the `color` a
+ * theme gives a translation or romanization while its line is sung, under the selector without the
+ * state. They are read from each element, as the colour at rest is.
+ */
+function decorationColors(rules, customs, authored, review, cover) {
+  const rest = [];
+  const sung = [];
+  let order = 0;
+  for (const { selector, conditional, declarations } of rules) {
+    for (const [property, raw, important] of declarations) {
+      order++;
+      if (property !== "color") continue;
+      for (const original of splitTopLevel(selector, ",").map((s) => s.trim())) {
+        const alternatives = expandIs(original).flatMap((one) => {
+          const subject = simples(lastCompound(one));
+          const kind = Object.keys(DECORATIONS).find((k) => subject.includes(k));
+          if (!kind || subject.some((s) => /^::?(?:before|after)$|^::/.test(s)) || syncOf(one) === null) return [];
+          return [{ one, kind, scope: isStateful(one) ? sungScope(one) : undefined }];
+        });
+        const entryOf = ({ one, kind }) => ({ kind, original, raw, important, specificity: specificity(one), order });
+        if (!conditional) rest.push(...alternatives.filter((a) => a.scope === undefined).map(entryOf));
+        // What else changes with state stays reported, with the rest of its selector.
+        if (alternatives.some((a) => a.scope === null)) continue;
+        for (const alternative of alternatives.filter((a) => a.scope)) {
+          const { one, kind, scope } = alternative;
+          const entry = entryOf(alternative);
+          cover(original, property);
+          const [what, name] = DECORATIONS[kind];
+          if (conditional) {
+            review(`This colour for the ${what} of the line being sung applies to only some screens, so ${name} was not written for it. Set it under a media query of your own if it matters.`, original);
+            continue;
+          }
+          const value = readValue(one, (within) => {
+            const resolved = resolve(raw, within);
+            return cssColor(resolved) === null ? null : /^var\([^()]*\)$/.test(raw) ? raw : resolved;
+          }, customs);
+          sung.push({ ...entry, selector: scope, value });
+        }
+      }
+    }
+  }
+
+  const won = new Map();
+  for (const entry of sung) {
+    const key = `${entry.kind}\n${entry.selector}`;
+    if (!won.has(key) || winner([won.get(key), entry]) === entry) won.set(key, entry);
+  }
+  const out = [];
+  for (const entry of [...won.values()].sort((a, b) => a.order - b.order)) {
+    const [what, name] = DECORATIONS[entry.kind];
+    if (authored.has(name)) {
+      review(`The theme already sets ${name}, so it was left as written.`);
+      continue;
+    }
+    if (entry.value === null) {
+      review(`Could not read \`color: ${entry.raw}\` on the ${what} of the line being sung as a colour, so ${name} was not written; set it by hand.`, entry.original);
+      continue;
+    }
+    // A colour at rest that outweighs this one keeps the sung line's text as it is.
+    const beaten = rest.find((r) => r.kind === entry.kind && outweighs(r, entry));
+    if (beaten) {
+      review(`The theme's colour for \`${beaten.original}\` outweighs the one it gives the ${what} of the line being sung, so ${name} was not written; check which it should take.`, entry.original);
+      continue;
+    }
+    out.push({ selector: entry.selector, declarations: [`${name}: ${entry.value}${entry.important ? " !important" : ""};`] });
+  }
+  return out;
+}
+
 // -- Boxes behind lines -----------------------------------------------------
 
 /** The properties that paint a box behind a line, and which of its two parts each paints. */
@@ -1320,10 +1495,11 @@ const BOX_PROPERTIES = { background: "bg", "background-color": "bg", outline: "b
 const HOVER_BOX_PROPERTIES = { ...BOX_PROPERTIES, "border-color": "border", "outline-color": "border" };
 const BOX_NAMES = { bg: "--blyrics-line-bg-color", border: "--blyrics-line-border-color" };
 const HOVER_BOX_NAMES = { bg: "--blyrics-line-hover-bg-color", border: "--blyrics-line-hover-border-color" };
+const ACTIVE_BOX_NAMES = { bg: "--blyrics-line-active-bg-color", border: "--blyrics-line-active-border-color" };
 const BORDER_STYLE = /^(?:none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset|auto)$/i;
 const BORDER_WIDTH = { thin: "1px", medium: "3px", thick: "5px" };
 const ONLY_SOLID = "Only a solid colour is drawn behind a line, from `--blyrics-line-bg-color`, with a solid border or outline from `--blyrics-line-border-color` and `--blyrics-line-border-width`. A gradient, an image or another border style is not drawn by the WebGL renderer.";
-const STATE_BOX = "A box behind a line that changes when the line is sung, while the reader scrolls or while the mouse is over the lyrics does not show. The WebGL renderer draws `--blyrics-line-bg-color` and `--blyrics-line-border-color` the same in every state but one, the line under the mouse (`--blyrics-line-hover-bg-color` and `--blyrics-line-hover-border-color`).";
+const STATE_BOX = "A box behind a line that changes when the line is paused, while the reader scrolls, while the mouse is over the lyrics or with another line's state does not show. The WebGL renderer draws `--blyrics-line-bg-color` and `--blyrics-line-border-color` the same in every state but two: the line being sung (`--blyrics-line-active-bg-color` and `--blyrics-line-active-border-color`) and the line under the mouse (`--blyrics-line-hover-bg-color` and `--blyrics-line-hover-border-color`).";
 
 /**
  * Whether a selector paints a box behind lines: { selector } to write it under, { hover: true } for
@@ -1420,29 +1596,40 @@ function readValue(selector, read, customs) {
 
 /**
  * `--blyrics-line-bg-color`, `--blyrics-line-border-color` and `--blyrics-line-border-width` from
- * each static `background`, `outline` or `border` on a line, under the same selector. The box's
- * corner radius is the line's own `border-radius`, which stays as written.
+ * each static `background`, `outline` or `border` on a line, under the same selector, and
+ * `--blyrics-line-active-bg-color` / `--blyrics-line-active-border-color` from those (and the colour
+ * longhands) on the line being sung, under the selector without the state. The box's corner radius
+ * is the line's own `border-radius`, which stays as written.
  */
 function lineBoxes(rules, customs, authored, review, unsupported, cover) {
   const found = [];
+  const sung = [];
   let order = 0;
   for (const { selector, conditional, declarations } of rules) {
     for (const [property, raw, important] of declarations) {
       order++;
-      const kind = BOX_PROPERTIES[property];
+      const kind = HOVER_BOX_PROPERTIES[property];
       if (!kind) continue;
       for (const original of splitTopLevel(selector, ",").map((s) => s.trim())) {
         const where = boxScope(original);
         if (!where || where.hover) continue;
+        // The line being sung has a box of its own, which a colour longhand can colour too.
+        const scope = where.stateful ? sungScope(original) : null;
+        if (!BOX_PROPERTIES[property] && !scope) continue;
         cover(original, property);
         const value = readValue(original, (within) => boxValue(property, raw, within), customs);
+        const entry = { kind, property, original, raw, value, important, specificity: specificity(original), order };
         if (value === undefined) unsupported.push({ line: original, code: "line-box", message: ONLY_SOLID });
-        else if (where.stateful) {
+        else if (scope && conditional) {
+          review("This box behind the line being sung applies to only some screens, so --blyrics-line-active-bg-color and --blyrics-line-active-border-color were not written for it. Set them under a media query of your own if it matters.", original);
+        } else if (scope) {
+          sung.push({ ...entry, selector: scope });
+        } else if (where.stateful) {
           if (value !== "transparent") unsupported.push({ line: original, code: "state-box", message: STATE_BOX });
         } else if (conditional) {
           review("This box behind lines applies to only some screens, so --blyrics-line-bg-color and --blyrics-line-border-color were not written for it. Set them under a media query of your own if it matters.", original);
         } else {
-          found.push({ kind, property, selector: where.selector, original, raw, value, important, specificity: specificity(original), order });
+          found.push({ ...entry, selector: where.selector });
         }
       }
     }
@@ -1479,6 +1666,65 @@ function lineBoxes(rules, customs, authored, review, unsupported, cover) {
     declarations.set(name, entry);
     bySelector.set(entry.selector, declarations);
   }
+
+  // The line being sung: its box eases from the one at rest to these, over its scale transition.
+  const family = (entry) => entry.property.split("-")[0];
+  const sungWon = new Map();
+  for (const entry of sung) {
+    const key = `${entry.selector}\n${entry.kind === "bg" ? entry.kind : family(entry)}`;
+    if (!sungWon.has(key) || winner([sungWon.get(key), entry]) === entry) sungWon.set(key, entry);
+  }
+  const widths = [];
+  for (const entry of [...sungWon.values()].sort((a, b) => a.order - b.order)) {
+    const name = ACTIVE_BOX_NAMES[entry.kind];
+    if (authored.has(name)) {
+      review(`The theme already sets ${name}, so it was left as written.`);
+      continue;
+    }
+    if (entry.value === null) {
+      review(`Could not read \`${entry.property}: ${entry.raw}\` on the line being sung as a solid colour, so ${name} was not written; set it by hand.`, entry.original);
+      continue;
+    }
+    // A box at rest that outweighs this one keeps the sung line as it is.
+    const beaten = found.find((b) => b.kind === entry.kind && family(b) === family(entry) && outweighs(b, entry));
+    if (beaten) {
+      review(`The theme's box behind ${beaten.selector} outweighs the one it gives the line being sung, so ${name} was not written; check which the sung line should take.`, entry.original);
+      continue;
+    }
+    let value = entry.value;
+    if (value === "transparent") {
+      // Clearing the box while sung matters only where a line has one.
+      if (!drawn(entry.kind)) continue;
+    } else if (/^(?:border|outline)-color$/.test(entry.property)) {
+      // A colour longhand colours the border the line draws at rest, as wide as that one.
+      const shorthand = family(entry);
+      const rests = SYNCS.map((sync) => restBorder(found, shorthand, customs[sync], sync));
+      const problem = rests.some((r) => !r)
+        ? `\`${entry.property}\` on the line being sung colours ${shorthand === "outline" ? "an" : "a"} ${shorthand} the line does not draw at rest, so ${name} was not written for it; set it by hand if the sung line should get one.`
+        : rests.some((r) => r.solid === false)
+          ? ONLY_SOLID
+          : rests.some((r) => r.scoped) || new Set(rests.map((r) => r.width)).size > 1
+            ? `\`${entry.property}\` on the line being sung colours a ${shorthand} only some lines draw at rest, so ${name} was not written for it; set it by hand.`
+            : null;
+      if (problem) {
+        review(problem, entry.original);
+        continue;
+      }
+      widths.push(rests[0]);
+    } else if (value.width) {
+      // The renderer draws the sung border as wide as the one at rest, `--blyrics-line-border-width`.
+      const restDrawn = found.filter((b) => family(b) === family(entry) && b.value && typeof b.value === "object");
+      if (restDrawn.length === 0) widths.push({ entry, width: value.width });
+      else if (restDrawn.some((b) => b.value.width !== value.width)) {
+        review(`The line being sung has a ${entry.property} ${value.width} wide, and the WebGL renderer draws it as wide as the line's own border (\`--blyrics-line-border-width\`); check it.`, entry.original);
+      }
+      value = { ...value, width: null };
+    }
+    const declarations = bySelector.get(entry.selector) ?? new Map();
+    declarations.set(name, { ...entry, value });
+    bySelector.set(entry.selector, declarations);
+  }
+
   const important = (entry) => (entry.important ? " !important" : "");
   const groups = [...bySelector].map(([selector, declarations]) => ({
     selector,
@@ -1487,6 +1733,7 @@ function lineBoxes(rules, customs, authored, review, unsupported, cover) {
       return [`${name}: ${entry.value.color}${important(entry)};`, ...(entry.value.width ? [`--blyrics-line-border-width: ${entry.value.width}${important(entry)};`] : [])];
     }),
   }));
+  for (const width of widths) writeWidth(groups, width, authored);
   return { groups, found };
 }
 
@@ -1590,10 +1837,14 @@ function hoverBoxes(rules, customs, sync, { found: boxes, groups }, authored, re
   return out;
 }
 
+/** What the WebGL renderer reads off a word's `::after`, where the DOM renderer drew the glow. */
+const READ_ON_AFTER = new Set(["--blyrics-glow-color"]);
+
 /**
  * `--blyrics-*` variables a theme set on `.blyrics--word::after`, the DOM renderer's sweep overlay,
- * copied onto the word, where the WebGL renderer reads them. The copies also reach the long-word
- * `.blyrics-word-highlight`, which is what the old engine's flag about them asked for.
+ * copied onto the word, where the WebGL renderer reads them (all but the glow colour, which it reads
+ * off the `::after` too). The copies also reach the long-word `.blyrics-word-highlight`, which is
+ * what the old engine's flag about them asked for.
  */
 function pseudoVariables(rules, review) {
   const groups = [];
@@ -1616,15 +1867,21 @@ function pseudoVariables(rules, review) {
       const own = simples(parts[parts.length - 1]?.compound ?? "");
       if (!own.some((s) => /^::?after$/.test(s)) || !own.some((s) => s === ".blyrics--word" || s === ".blyrics-line-synced-word")) continue;
       const target = joinCompounds([...parts.slice(0, -1), { ...parts[parts.length - 1], compound: own.filter((s) => !/^::?after$/.test(s)).join("") }]);
+      // The glow colour is read off the `::after` itself, so it needs no copy for the WebGL renderer;
+      // the copy is for the DOM renderer's long-word highlight, which the old engine's note is about.
+      const readThere = variables.every(([name]) => READ_ON_AFTER.has(name));
       if (conditional || isStateful(target)) {
         skipped = true;
-        review("These variables are set on a word's `::after` only on some screens or in some state, so they were not copied onto the word, where the WebGL renderer reads them. Set them on `.blyrics--word` by hand if they matter.", original);
+        if (!readThere || isStateful(target)) review("These variables are set on a word's `::after` only on some screens or in some state, so they were not copied onto the word, where the WebGL renderer reads them. Set them on `.blyrics--word` by hand if they matter.", original);
         continue;
       }
       const copied = variables.filter(([name]) => !onWord.has(name));
-      if (copied.length < variables.length) {
+      const clashes = variables.filter(([name]) => onWord.has(name) && !READ_ON_AFTER.has(name));
+      if (clashes.length > 0) {
         reviewed = true;
-        review(`The theme sets ${variables.filter(([name]) => onWord.has(name)).map(([name]) => name).join(", ")} on the word itself too, so the word's \`::after\` value was not copied onto the word, where it would replace the word's own on both renderers. Check which the word should take.`, original);
+        review(`The theme sets ${clashes.map(([name]) => name).join(", ")} on the word itself too, so the word's \`::after\` value was not copied onto the word, where it would replace the word's own on both renderers. Check which the word should take.`, original);
+      } else if (copied.length < variables.length) {
+        skipped = true;
       }
       if (copied.length) groups.push({ selector: plainSelector(withoutRestingState(target)), declarations: copied.map(([name, value, important]) => `${name}: ${value}${important ? " !important" : ""};`) });
     }
@@ -1652,7 +1909,8 @@ function cssString(value) {
  * Whether a selector is an instrumental line's `::before` or `::after`, or the empty line's
  * (`.blyrics--line:has(.blyrics-bidi-run:empty) .blyrics-line-main::before`), which themes draw
  * their own note on. Returns { state, scoped }: the state is "rest", "sung" (the line being sung),
- * or "other" (paused, or the reader browsing); scoped when it is for only some lines or views.
+ * "idle" (the line not being sung, `:not(.blyrics--active)`) or "other" (paused, or the reader
+ * browsing); scoped when it is for only some lines or views.
  */
 function instrumentalPseudo(selector) {
   const parts = compounds(selector);
@@ -1671,12 +1929,42 @@ function instrumentalPseudo(selector) {
   if (own.includes(".blyrics--paused") || ancestors.some((part) => simples(part.compound).some((s) => s === ":hover" || s === ".blyrics-user-scrolling"))) {
     return { state: "other", scoped };
   }
-  const plain = own.every((s) => PSEUDO.test(s) || STATE.test(s) || s === EMPTY_LINE || /^(?:div|\.blyrics--line|\.blyrics--instrumental)$/.test(s));
+  const sung = own.some((s) => STATE.test(s));
+  const idle = own.some(isNotSung);
+  const plain = !(sung && idle) && own.every((s) => PSEUDO.test(s) || STATE.test(s) || isNotSung(s) || s === EMPTY_LINE || /^(?:div|\.blyrics--line|\.blyrics--instrumental)$/.test(s));
   const resting = syncOf(selector) === "" && ancestors.every((part) => {
     const container = simples(part.compound);
     return container.includes(".blyrics-container") ? isContainerAtRest(part.compound) : container.every((s) => PAGE.test(s));
   });
-  return { state: own.some((s) => STATE.test(s)) ? "sung" : "rest", scoped: scoped || !plain || !resting };
+  return { state: sung ? "sung" : idle ? "idle" : "rest", scoped: scoped || !plain || !resting };
+}
+
+/** Whether a simple selector says the line is not being sung: `:not(.blyrics--active)`. */
+function isNotSung(simple) {
+  return argumentsOf(simple, "not")?.flatMap((arg) => expandIs(arg)).every((arg) => STATE.test(arg)) ?? false;
+}
+
+/**
+ * The state of the instrumental line a selector picks the DOM renderer's icon in: "rest", "sung" or
+ * "idle" (not sung), or "scoped" when it picks by more than that; null when it is no icon.
+ */
+function iconState(selector) {
+  const parts = compounds(selector);
+  const subject = simples(parts[parts.length - 1]?.compound ?? "");
+  if (!subject.includes(".blyrics--instrumental-icon") || subject.some((s) => s.startsWith("::") || PSEUDO.test(s))) return null;
+  if (syncOf(selector) !== "" || parts.some((part) => /^[+~]$/.test(part.combinator))) return "scoped";
+  if (!subject.every((s) => /^(?:svg|span|\.blyrics--instrumental-icon)$/.test(s))) return "scoped";
+  let state = "rest";
+  for (const part of parts.slice(0, -1)) {
+    const own = simples(part.compound);
+    if (own.includes(".blyrics-container") ? isContainerAtRest(part.compound) : own.every((s) => PAGE.test(s))) continue;
+    for (const s of own) {
+      const now = STATE.test(s) ? "sung" : isNotSung(s) ? "idle" : /^(?:div|\.blyrics--line|\.blyrics--instrumental|\[data-instrumental(?:=["']?true["']?)?\])$/.test(s) ? state : "scoped";
+      if (now === "scoped" || (state !== "rest" && now !== state)) return "scoped";
+      state = now;
+    }
+  }
+  return state;
 }
 
 /** Whether a rule masks its box into a row of round dots: Apple Music's instrumental. */
@@ -1695,15 +1983,31 @@ function instrumentalValues(rules, keyframes, authored, review, cover) {
   const icons = [];
   const animated = [];
   const hides = [];
+  // Opacity on the DOM renderer's icon and on a note the theme draws itself, with their line's state.
+  const fades = { icon: [], note: [] };
+  let order = 0;
   for (const { selector, conditional, declarations } of rules) {
     const own = Object.fromEntries(declarations.map(([property, value]) => [property, value]));
+    for (const [property, raw, important] of declarations) {
+      order++;
+      for (const original of splitTopLevel(selector, ",").map((s) => s.trim())) {
+        if (property === "display" && /^none\b/.test(raw) && simples(lastCompound(original)).includes(".blyrics--instrumental-icon")) hides.push(original);
+        if (property !== "opacity") continue;
+        for (const one of expandIs(original)) {
+          const icon = iconState(one);
+          const note = icon ? null : instrumentalPseudo(one);
+          if (!icon && !note) continue;
+          const state = conditional ? "scoped" : (icon ?? (note.scoped || note.state === "other" ? "scoped" : note.state));
+          fades[icon ? "icon" : "note"].push({ state, value: parseOpacity(raw), raw, original, important, specificity: specificity(one), order });
+        }
+      }
+    }
     for (const original of splitTopLevel(selector, ",").map((s) => s.trim())) {
-      if (/^none\b/.test(own.display ?? "") && simples(lastCompound(original)).includes(".blyrics--instrumental-icon")) hides.push(original);
       for (const one of expandIs(original)) {
         const where = instrumentalPseudo(one);
         if (!where || where.state === "other") continue;
-        if (where.state === "rest" && own.content !== undefined) {
-          if (conditional || where.scoped) {
+        if ((where.state === "rest" || where.state === "idle") && own.content !== undefined) {
+          if (conditional || where.scoped || where.state === "idle") {
             review("This instrumental note applies to only some screens, views or lines, so --blyrics-instrumental-icon was not written for it. Set it under a selector or media query of your own if it matters.", original);
           } else if (!/^none\b/.test(own.display ?? "")) {
             icons.push({ raw: own.content, dots: isDotsMask(own), original });
@@ -1718,7 +2022,7 @@ function instrumentalValues(rules, keyframes, authored, review, cover) {
   const name = "--blyrics-instrumental-icon";
   // Nothing drawn: `content: none` or `normal`.
   const drawn = icons.filter((icon) => !/^(?:none|normal)$/.test(icon.raw));
-  if (drawn.length === 0) return out;
+  if (drawn.length === 0) return idleOpacity(fades.icon, authored, review, cover);
   const values = drawn.map((icon) => {
     const text = cssString(icon.raw);
     if (text === null) return null;
@@ -1743,15 +2047,49 @@ function instrumentalValues(rules, keyframes, authored, review, cover) {
   } else {
     out.push(`${name}: ${values[0]};`);
     for (const icon of drawn) cover(icon.original, "content");
-    // The DOM renderer's note, which the WebGL renderer replaces with this one.
+    // The DOM renderer's icon, which the WebGL renderer replaces with this one (it ignores `display` there).
     for (const hide of hides) cover(hide, "display");
   }
-  return [...out, ...pulseValues(animated, keyframes, values[0] === "dots", authored, review)];
+  return [...out, ...pulseValues(animated, keyframes, values[0] === "dots", authored, review), ...idleOpacity(fades.note, authored, review, cover)];
 }
 
 /**
- * `--blyrics-instrumental-pulse-scale` and `-duration` from the keyframes the sung instrumental
- * line's note runs: the scale furthest from 1, once a period.
+ * `--blyrics-instrumental-idle-opacity`, from an instrumental icon the theme hides or dims while its
+ * line is not being sung: under `:not(.blyrics--active)`, or at rest with full opacity restored
+ * under `.blyrics--active`. The WebGL renderer eases it to full opacity as the break starts.
+ */
+function idleOpacity(fades, authored, review, cover) {
+  const name = "--blyrics-instrumental-idle-opacity";
+  if (!fades.some((f) => f.state === "idle" || f.state === "sung")) return [];
+  const scoped = fades.find((f) => f.state === "scoped");
+  if (scoped) {
+    review(`This opacity for the instrumental icon applies to only some screens, views or lines, or in another state, so ${name} was not written; set it by hand if it matters.`, scoped.original);
+    return [];
+  }
+  if (authored.has(name)) {
+    review(`The theme already sets ${name}, so it was left as written.`);
+    return [];
+  }
+  const at = (states) => winner(fades.filter((f) => states.includes(f.state)));
+  const [idle, sung] = [at(["rest", "idle"]), at(["rest", "sung"])];
+  const unreadable = [idle, sung].find((f) => f && f.value === null);
+  if (unreadable) {
+    review(`Could not read \`opacity: ${unreadable.raw}\` on the instrumental icon, so ${name} was not written; set it by hand.`, unreadable.original);
+    return [];
+  }
+  const [rest, playing] = [idle?.value ?? "1", sung?.value ?? "1"];
+  if (playing !== "1") {
+    review(`While its break plays, this theme's instrumental icon has an opacity of ${playing}. The WebGL renderer draws it at full opacity then, and only dims it while the break is not playing (with ${name}), so ${name} was not written; set it by hand.`, sung.original);
+    return [];
+  }
+  for (const f of fades) cover(f.original, "opacity");
+  return rest === "1" ? [] : [`${name}: ${rest};`];
+}
+
+/**
+ * `--blyrics-instrumental-pulse-scale`, `-opacity` and `-duration` from the keyframes the sung
+ * instrumental line's note runs: the scale furthest from 1, and the opacity it dims to there, once a
+ * period.
  */
 function pulseValues(animated, keyframes, dots, authored, review) {
   const pulses = [];
@@ -1759,33 +2097,37 @@ function pulseValues(animated, keyframes, dots, authored, review) {
     for (const animation of animationsOf(own)) {
       const frames = keyframes.get(animation.name);
       if (!frames) continue;
-      const { scale, ends, others } = keyframeScale(frames, dots);
+      const { scale, opacity, ends, others } = keyframeScale(frames, dots);
+      const carried = [scale !== null && "scale", opacity !== null && "opacity"].filter(Boolean);
       // The dots light up by themselves: a keyframe that slides their fill across is theirs.
       if (others.length > 0) {
+        const fade = others.includes("opacity") ? " An opacity carries over only when it is 1 at the start and end and lower where the pulse swells, as --blyrics-instrumental-pulse-opacity." : "";
         review(
-          scale === null
-            ? `The \`${animation.name}\` animation on the instrumental note (${others.join(", ")}) does not run in the WebGL renderer. Only a pulsing scale carries over, as --blyrics-instrumental-pulse-scale.`
-            : `Only the scale of the \`${animation.name}\` animation on the instrumental note carries over, as --blyrics-instrumental-pulse-scale; the rest of it (${others.join(", ")}) does not run in the WebGL renderer.`,
+          (carried.length === 0
+            ? `The \`${animation.name}\` animation on the instrumental note (${others.join(", ")}) does not run in the WebGL renderer. Only a pulsing scale and opacity carry over, as --blyrics-instrumental-pulse-scale and --blyrics-instrumental-pulse-opacity.`
+            : `Only the ${carried.join(" and ")} of the \`${animation.name}\` animation on the instrumental note ${carried.length > 1 ? "carry" : "carries"} over, as ${carried.map((c) => `--blyrics-instrumental-pulse-${c}`).join(" and ")}; the rest of it (${others.join(", ")}) does not run in the WebGL renderer.`) + fade,
           original
         );
       }
-      if (scale === null) continue;
+      if (carried.length === 0) continue;
       if (!ends || !animation.infinite || animation.seconds === null) {
-        review(`The \`${animation.name}\` animation on the instrumental note does not swell and come back once a period, forever, which is what the WebGL renderer's pulse does, so --blyrics-instrumental-pulse-scale was not written; set it by hand.`, original);
+        review(`The \`${animation.name}\` animation on the instrumental note does not swell and come back once a period, forever, which is what the WebGL renderer's pulse does, so ${opacity === null ? "--blyrics-instrumental-pulse-scale was" : "the pulse variables were"} not written; set it by hand.`, original);
         continue;
       }
-      pulses.push({ scale, seconds: animation.seconds, original });
+      pulses.push({ scale: scale ?? "1", opacity: opacity ?? "1", seconds: animation.seconds, original });
     }
   }
   if (pulses.length === 0) return [];
-  const found = new Set(pulses.map((p) => `${p.scale} ${p.seconds}`));
+  const found = new Set(pulses.map((p) => `${p.scale} ${p.opacity} ${p.seconds}`));
   if (found.size > 1) {
     review("The instrumental note pulses differently in different rules, and the WebGL renderer's pulse is one for the whole song, so --blyrics-instrumental-pulse-scale was not written; set it by hand.", pulses[0].original);
     return [];
   }
   const out = [];
-  const { scale, seconds } = pulses[0];
-  for (const [name, value, rest] of [["--blyrics-instrumental-pulse-scale", scale, "1"], ["--blyrics-instrumental-pulse-duration", `${seconds}s`, "1.5s"]]) {
+  const { scale, opacity, seconds } = pulses[0];
+  for (const [name, value, rest] of [["--blyrics-instrumental-pulse-scale", scale, "1"], ["--blyrics-instrumental-pulse-opacity", opacity, "1"], ["--blyrics-instrumental-pulse-duration", `${seconds}s`, "1.5s"]]) {
+    // A pulse that only scales says nothing about the opacity a theme set.
+    if (name.endsWith("-opacity") && value === rest) continue;
     if (authored.has(name)) review(`The theme already sets ${name}, so it was left as written.`);
     else if (value !== rest) out.push(`${name}: ${value};`);
   }
@@ -1815,19 +2157,28 @@ function animationsOf(own) {
 
 const ANIMATION_KEYWORD = /^(?:infinite|normal|reverse|alternate|alternate-reverse|none|forwards|backwards|both|running|paused|linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end|initial|inherit|unset)$/;
 
+const END_STOP = /^(?:from|to|0%|100%)$/;
+
 /**
  * What a keyframe rule scales to: the scale furthest from 1 (null for none), whether it starts and
- * ends unscaled, and the other properties it animates.
+ * ends unscaled, the opacity it dims to at the same stops (null for none), and the other properties
+ * it animates. An opacity that is not 1 at the start and end, or differs between stops, is one of
+ * those others: the renderer's pulse dims the icon from full opacity at its swell only.
  */
 function keyframeScale(frames, dots) {
   let scale = null;
+  let peak = "";
   let ends = true;
   const others = new Set();
+  const dims = [];
   const consider = (value, stops) => {
     if (value === null) return false;
     const n = Number(value);
-    if (scale === null || Math.abs(n - 1) > Math.abs(Number(scale) - 1)) scale = value;
-    if (n !== 1 && stops.some((stop) => /^(?:from|to|0%|100%)$/.test(stop))) ends = false;
+    if (scale === null || Math.abs(n - 1) > Math.abs(Number(scale) - 1)) {
+      scale = value;
+      peak = stops.join(",");
+    }
+    if (n !== 1 && stops.some((stop) => END_STOP.test(stop))) ends = false;
     return true;
   };
   for (const { selector, declarations } of frames) {
@@ -1835,13 +2186,26 @@ function keyframeScale(frames, dots) {
     for (const [property, value] of declarations) {
       if (property === "transform" && consider(scaleOf(value), stops)) continue;
       if (property === "scale" && consider(scaleNumber(value), stops)) continue;
+      if (property === "opacity") {
+        dims.push({ value: parseOpacity(value), stops });
+        continue;
+      }
       if (/^(?:transform-origin|animation-timing-function)$/.test(property)) continue;
       if (dots && /^background-position/.test(property)) continue;
       others.add(property);
     }
   }
-  // Held at 1 throughout, it does not pulse.
-  return { scale: scale === "1" ? null : scale, ends, others: [...others] };
+  if (scale === "1") scale = null; // Held at 1 throughout, it does not pulse.
+  const swell = dims.filter((d) => d.value !== "1");
+  const [opacity] = new Set(swell.map((d) => d.value));
+  const simple =
+    swell.length > 0 &&
+    opacity !== null &&
+    new Set(swell.map((d) => d.value)).size === 1 &&
+    !swell.some((d) => d.stops.some((stop) => END_STOP.test(stop))) &&
+    (scale === null || swell.every((d) => d.stops.join(",") === peak));
+  if (swell.length > 0 && !simple) others.add("opacity");
+  return { scale, opacity: simple ? opacity : null, ends, others: [...others] };
 }
 
 /** A transform made only of a uniform `scale()`, `none` meaning 1, as a number; else null. */

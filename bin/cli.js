@@ -1395,28 +1395,20 @@ const SKILL_END = "<!-- END better-lyrics-themes (create-bl-theme) -->";
 // The authoring guide lives in the extension repo and is fetched fresh on every
 // install so it never drifts from the canonical version. This package owns only
 // the migration guide (skills/MIGRATION.md).
-const AUTHORING_SKILL_RAW_URLS = [
-  // Until the WebGL renderer ships, the guide that describes it is on its branch; master's is for the
-  // DOM renderer, whose advice the WebGL migration guide contradicts. Once that branch is merged
-  // and gone, master's is the one.
-  ...(IS_PRERELEASE ? ["https://raw.githubusercontent.com/better-lyrics/better-lyrics/feat/rust-renderer/STYLING-SKILL.md"] : []),
-  "https://raw.githubusercontent.com/better-lyrics/better-lyrics/master/STYLING-SKILL.md",
-];
+const AUTHORING_SKILL_RAW_URL =
+  "https://raw.githubusercontent.com/better-lyrics/better-lyrics/master/STYLING-SKILL.md";
 const AUTHORING_SKILL_DOC_URL =
   "https://github.com/better-lyrics/better-lyrics/blob/master/STYLING-SKILL.md";
 
 async function fetchAuthoringSkill() {
-  for (const url of AUTHORING_SKILL_RAW_URLS) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      const text = await res.text();
-      if (text.trim()) return text;
-    } catch {
-      return null; // Offline: the next would fail the same way.
-    }
+  try {
+    const res = await fetch(AUTHORING_SKILL_RAW_URL);
+    if (!res.ok) return null;
+    const text = await res.text();
+    return text.trim() ? text : null;
+  } catch {
+    return null; // Offline.
   }
-  return null;
 }
 
 function assistantRegistry(dir, home) {

@@ -62,6 +62,8 @@ test("shadows, boxes, image highlights and the romanization box are found where 
   for (const id of ["text-shadow", "state-shadows", "line-boxes", "image-highlights"]) assert.ok(ids(css).includes(id), id);
   assert.ok(!ids(css).includes("romanized-pill"));
   assert.ok(!ids(".blyrics--line { --blyrics-text-shadow: none; --blyrics-line-border-color: transparent }").some((id) => id === "text-shadow" || id === "line-boxes"));
+  // A box drawn only while the line is sung is a box too.
+  assert.deepEqual(source(".blyrics--line { --blyrics-line-active-bg-color: #fff2 }", "line-boxes"), ["`--blyrics-line-active-bg-color: #fff2` on `.blyrics--line`"]);
 });
 
 test("a theme with only cheap features rates low", () => {
