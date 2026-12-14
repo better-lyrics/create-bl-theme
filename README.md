@@ -3,18 +3,18 @@
 CLI tool to scaffold [Better Lyrics](https://github.com/better-lyrics/better-lyrics) themes.
 
 > [!IMPORTANT]
-> This is the beta, from the `next` branch, for Better Lyrics' upcoming WebGL renderer: run it as `npx create-bl-theme@beta`. `@latest` is the stable release, and its `migrate` does not know about the WebGL renderer.
+> Use `npx create-bl-theme@beta` for the Better Lyrics 3.1 canary. The stable CLI (`@latest`) targets the 3.0 DOM renderer. Its migration command doesn't convert themes to WebGL.
 
 ## Installation
 
 ```bash
-npm install -g create-bl-theme
+npm install -g create-bl-theme@beta
 ```
 
 Or use directly with npx:
 
 ```bash
-npx create-bl-theme@latest my-theme
+npx create-bl-theme@beta my-theme
 ```
 
 ## Usage
@@ -78,14 +78,14 @@ Most themes need nothing: every color, font, and layout variable is preserved. S
 
 ### Migrate a theme to the WebGL renderer
 
-Better Lyrics is moving to a WebGL renderer that draws the lyrics on a canvas. Theme variables and comment settings still apply. Rules that paint the lyric elements themselves do not: opacity, filters, transforms, colors, shadows and animations on lines and words, and anything keyed off `.blyrics--active` or `.blyrics--animating`. The same `migrate` command covers it:
+Better Lyrics 3.1 canary draws lyrics on a canvas. The browser still lays out the lines, so keep fonts, spacing and alignment. The renderer also reads translation and romanization colours and opacity, solid romanization backgrounds and the glow colour on a word's `::after`. Selectors that depend on `.blyrics--active` or `.blyrics--animating` no longer match.
 
-- **Writes automatically:** it reads your line opacity and filter rules (the "dim and blur lines around the sung one" effect most themes have) and appends the equivalent `--blyrics-line-opacity-*`, `-blur-*`, `-saturate-*` and `-brightness-*` lists, plus your `:hover` rules' opacity, blur, scale and word colour as `--blyrics-line-hover-*` (`--blyrics-line-hover-color` for the colour) and the other lines' opacity while browsing as `--blyrics-line-opacity-browsing`. For words it writes the past-word opacity in the sung line (`--blyrics-word-past-opacity`), the Apple Music style lift (`--blyrics-word-rest-transform`) and text shadows (`--blyrics-text-shadow`, with `--blyrics-active-text-shadow` for the sung line and `--blyrics-line-hover-text-shadow` for the hovered one), and it copies variables you set on `.blyrics--word::after` onto the word. A solid `background`, `outline` or `border` on lines becomes the box behind them (`--blyrics-line-bg-color`, `--blyrics-line-border-color`, `--blyrics-line-border-width`), and on hovered lines `--blyrics-line-hover-bg-color` / `--blyrics-line-hover-border-color`. A romanization's `background` becomes `--blyrics-romanized-bg-color`, and a letter wave you keep to held words of up to N letters (with a `style(--letters: …)` container query) becomes the comment setting `blyrics-long-word-max-letters = N;`. A note you draw on instrumental lines becomes `--blyrics-instrumental-icon` (Apple Music's masked dots become `dots`) with its pulse's scale as `--blyrics-instrumental-pulse-scale`, and the `::before` / `::after` of the no-lyrics line become `--blyrics-no-lyrics-icon` and `--blyrics-no-lyrics-text`. Rules for one sync type (`.blyrics-container[data-sync="richsync"]`) are written for that sync type. The current renderer ignores these, so the theme keeps working on both.
+- **Writes automatically:** it reads your line opacity and filter rules (the "dim and blur lines around the sung one" effect most themes have) and appends the equivalent `--blyrics-line-opacity-*`, `-blur-*`, `-saturate-*` and `-brightness-*` lists, plus your `:hover` rules' opacity, blur, scale and word colour as `--blyrics-line-hover-*` (`--blyrics-line-hover-color` for the colour) and the other lines' opacity while browsing as `--blyrics-line-opacity-browsing`. For words it writes the past-word opacity in the sung line (`--blyrics-word-past-opacity`), the Apple Music style lift (`--blyrics-word-rest-transform`) and text shadows (`--blyrics-text-shadow`, with `--blyrics-active-text-shadow` for the sung line and `--blyrics-line-hover-text-shadow` for the hovered one), and it copies variables you set on `.blyrics--word::after` onto the word. A solid `background`, `outline` or `border` on lines becomes the box behind them (`--blyrics-line-bg-color`, `--blyrics-line-border-color`, `--blyrics-line-border-width`), and on hovered lines `--blyrics-line-hover-bg-color` / `--blyrics-line-hover-border-color`. A romanization's `background` becomes `--blyrics-romanized-bg-color`, and a letter wave you keep to held words of up to N letters (with a `style(--letters: …)` container query) becomes the comment setting `blyrics-long-word-max-letters = N;`. A note you draw on instrumental lines becomes `--blyrics-instrumental-icon` (Apple Music's masked dots become `dots`) with its pulse's scale as `--blyrics-instrumental-pulse-scale`, and the `::before` / `::after` of the no-lyrics line become `--blyrics-no-lyrics-icon` and `--blyrics-no-lyrics-text`. Rules for one sync type (`.blyrics-container[data-sync="richsync"]`) are written for that sync type. Keep the original rules for 3.0, which ignores the new variables.
 - **Leaves to you, with a note:** what the variables can't say (media queries, single views or lines, values it can't read). It never replaces values you wrote.
-- **Flags with a replacement:** colors, scale and spacing, which have variables, and letters waved only in held words, which is `blyrics-letter-wave = long;` in the WebGL renderer. That one is left to you because the current renderer reads `long` as `false` and splits no word into letters.
+- **Flags with a replacement:** colors, scale and spacing, which have variables, and letters waved only in held words, which is `blyrics-letter-wave = long;` in the WebGL renderer. That one is left to you because the 3.0 renderer reads `long` as `false` and splits no word into letters.
 - **Flags as not possible yet:** effects the renderer has no equivalent for, such as text shadows that change with a word's state, gradients and images behind lines, filters other than blur, saturate and brightness, and hover styles beyond those above. Paint that draws nothing (`border: 0`, `outline: none`, `box-shadow: none`) is not reported. If your theme needs one, ask in the [Better Lyrics Discord](https://discord.gg/UsHE3d5fWF) so it can be added to the renderer.
 
-The preview lists the WebGL findings first, then, under their own heading, what's left from the old animation engine for the current renderer.
+The preview lists the WebGL findings first, then, under their own heading, what's left from the old animation engine for the 3.0 renderer.
 
 ```bash
 # Preview, then apply
@@ -93,7 +93,11 @@ npx create-bl-theme@beta migrate
 npx create-bl-theme@beta migrate --write
 ```
 
-The mapping is in [skills/MIGRATION.md](skills/MIGRATION.md), which `create-bl-theme skill` also installs for your AI assistant.
+### After migration
+
+Test a synced song with a long gap between lines. If the next line sharpens too early, keep your generated blur list and add `--blyrics-line-blur-after-step: 1s` on `.blyrics-container` outside the generated block. Each step now covers a second of song time.
+
+See [Changes to make by hand](skills/MIGRATION.md#changes-to-make-by-hand) for line scaling, easing, edge fades, translation entry and songwriter credits. The [migration guide](skills/MIGRATION.md#migrating-a-theme-to-the-webgl-renderer) also covers active line colours and boxes. Run `npx create-bl-theme@beta skill` to install it for your AI assistant.
 
 ### See what a theme costs in the WebGL renderer
 
@@ -103,6 +107,8 @@ npx create-bl-theme@beta perf ./my-theme --json
 ```
 
 It reads `style.rics` (compiled) or `style.css`, including the block `migrate` writes, and lists the WebGL renderer's features the theme turns on, dearest first: what turned each on (a variable and its selector, a comment setting, or the renderer's default), whether it costs little, some or a lot and why, and a cheaper way to get it where there is one, such as `/* blyrics-letter-wave = long; */` in place of waving every word. It ends with an overall rating, the dearest feature's. Some features are on unless a theme turns them off: the glow on every word, the letter wave and the word wobble. The costs were measured with braccato's benchmark as the GPU time each feature adds to a frame on a desktop GPU: low is under 0.05 ms, medium up to 0.25 ms, high more. Only blurring lines by their distance rates high; the default glow on every word, text shadows and line boxes rate medium.
+
+Treat the ratings as estimates. The CLI uses benchmark results from an earlier renderer. In the 3.1 canary, WebGL reuses blurred lines when their contents stay the same, so the cost depends on how often the view changes.
 
 ### Install the theme skill for your AI assistant
 
