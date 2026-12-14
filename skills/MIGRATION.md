@@ -1,7 +1,7 @@
 ## Migrating a theme from the old animation engine
 
 > [!NOTE]
-> This section is about today's DOM renderer. Where it disagrees with [Migrating a theme to the WebGL renderer](#migrating-a-theme-to-the-webgl-renderer) below (state classes, `::after`, transitions, glow filters), that section is right for the WebGL renderer.
+> This section is about the Better Lyrics 3.0 DOM renderer. Where it disagrees with [Migrating a theme to the WebGL renderer](#migrating-a-theme-to-the-webgl-renderer) below (state classes, `::after`, transitions, glow filters), that section is right for the WebGL renderer.
 
 Older themes were written for the previous engine, which animated by toggling CSS classes and writing `transition-delay` values. The current engine uses the Web Animations API and normal inline text flow. If a user's existing theme references any of the removed hooks below, migrate it.
 
@@ -92,7 +92,7 @@ Long wrapped words render their highlight in a real `.blyrics-word-highlight` ch
 
 ## Migrating a theme to the WebGL renderer
 
-Better Lyrics is moving to a WebGL renderer (`@braccato/core` 2). It draws the lyrics on one canvas instead of animating thousands of elements, which is several times cheaper. The lines are still in the page, laid out but invisible, so the browser still wraps them and a theme's layout and `--blyrics-*` variables still apply. Nothing paints those elements, though, so rules that style them directly stop showing.
+Better Lyrics 3.1 canary uses `@braccato/core` 2. The browser still lays out the lyric elements, but WebGL draws the visible text on a canvas. Keep the layout rules and supported styles below. Replace selectors that rely on the old playback classes.
 
 The CLI does the mechanical part and flags the rest:
 
@@ -101,7 +101,7 @@ npx create-bl-theme@beta migrate ./their-theme          # preview, nothing is wr
 npx create-bl-theme@beta migrate ./their-theme --write  # apply the automatic fixes in place
 ```
 
-With `--write` it appends the variables below in a block marked `create-bl-theme migrate: WebGL renderer`. Re-running updates that block in place. The current DOM renderer ignores these variables, so a migrated theme works on both renderers: keep the old rules until the WebGL renderer has shipped. It writes:
+With `--write` it appends the variables below in a block marked `create-bl-theme migrate: WebGL renderer`. Re-running updates that block in place. Keep the old rules if you still support Better Lyrics 3.0. Its DOM renderer ignores the new variables. It writes:
 - the distance lists and hover values, from the theme's line `opacity`, `filter` (`blur()`, `saturate()`, `brightness()`) and `:hover` rules;
 - `--blyrics-line-hover-color`, from the colour a hovered line gives its words: `color` on `.blyrics--line:hover` or its `.blyrics--word`s, or `--blyrics-lyric-inactive-color` in a `.blyrics--line:hover` rule, with or without `:not(.blyrics--active)`;
 - `--blyrics-line-opacity-browsing`, from a rule that dims the other lines while the mouse is over the lyrics;
@@ -116,16 +116,16 @@ With `--write` it appends the variables below in a block marked `create-bl-theme
 - `--blyrics-instrumental-icon`, from the note a theme draws on the instrumental line's `::before` / `::after` (or the empty line's `.blyrics-line-main::before`), and `--blyrics-instrumental-pulse-scale` / `-duration`, from the scale of the animation that note runs while the line is sung;
 - `--blyrics-no-lyrics-text` and `--blyrics-no-lyrics-icon`, from the `content` of `.blyrics-container[data-no-lyrics="true"] .blyrics--line::after` and `::before`, with the icon's `font-size` and `color` on `.blyrics-no-lyrics-icon` and the message's `font-size` and `font-weight` on the no-lyrics line.
 
-The line variables are read once, from `.blyrics-container`, which carries `data-sync`. Rules under `.blyrics-container[data-sync="richsync"]` or `[data-sync="synced"]` count for that sync type only, so when the two differ the values are written under each `[data-sync]` selector. Custom properties the theme sets on `:root`, the container or the sung line are filled in, and `calc()` over plain numbers is worked out.
+The distance lists are read once from `.blyrics-container`, which carries `data-sync`. Rules under `.blyrics-container[data-sync="richsync"]` or `[data-sync="synced"]` count for that sync type only, so when the two differ the values are written under each `[data-sync]` selector. Custom properties the theme sets on `:root`, the container or the sung line are filled in, and `calc()` over plain numbers is worked out.
 
 It writes a value only where the CSS cascade settles it. It leaves these to you, with a review note:
 - rules inside media, container and support queries;
 - rules for one view (fullscreen, Picture-in-Picture, video mode) or only some lines (`:first-child`, `:empty`, one `data-agent`);
 - values it cannot read, such as `min()`/`clamp()`, `calc()` mixing units, `em` blurs, or variables set elsewhere;
 - hover and browsing values that differ from line to line, or that would show lines the theme hides from the mouse;
-- `blyrics-letter-wave = long;`, for a theme that waves the letters of held words only. The current renderer reads `long` as `false` and splits no word into letters, so the CLI names the setting and leaves it for when the theme is for the WebGL renderer only.
+- `blyrics-letter-wave = long;`, for a theme that waves the letters of held words only. The 3.0 renderer reads `long` as `false` and splits no word into letters, so the CLI names the setting and leaves it for when the theme is for the WebGL renderer only.
 
-It never replaces a `--blyrics-*` value or comment setting the theme already sets, and it writes nothing for a `.rics` file that does not compile. The preview lists the WebGL findings first, then, under their own heading, what the old animation engine's rules still need for the current DOM renderer.
+It never replaces a `--blyrics-*` value or comment setting the theme already sets, and it writes nothing for a `.rics` file that does not compile. The preview lists the WebGL findings first, then, under their own heading, what the old animation engine's rules still need for the 3.0 DOM renderer.
 
 To see what a theme costs to draw in the WebGL renderer, after migrating or while writing one:
 
@@ -138,17 +138,46 @@ It reads `style.rics` (compiled) or `style.css`, including the block `migrate` w
 
 ### What still works
 
-- Every `--blyrics-*` variable for colour, font, size, spacing and timing, and every `/* blyrics-key = value; */` comment setting.
-- Selectors that scope variables. Colours resolve per element, so `[data-agent="v2"] { --blyrics-lyric-active-color: … }` or `.blyrics-word-highlight:not([data-long-word]) { --blyrics-glow-color: transparent; }` still apply to just those lines or words. Set them on the word, not its `::after`: migrate copies `.blyrics--word::after` variables onto the word.
-- Layout properties on lines: `font-*`, `letter-spacing`, `line-height`, `text-align`. The space around a line is `--blyrics-padding`; the renderer sets lines' and words' own `padding` and `margin`.
+The `1.2.0-beta.2` CLI can flag line spacing and translation colours or opacity for review even when the styles work in the 3.1 canary. Check the following rules before removing any CSS.
+
+- **Variables and comment settings.** Keep colour, font, size, spacing and timing variables, including the swipe, glow radius, wobble and letter wave controls. Comment settings such as `/* blyrics-letter-wave = true; */` still work. See the exceptions under [The replacements](#the-replacements).
+- **Layout.** Fonts, letter spacing, line height and `text-align` still apply. Lines scale from the aligned edge or centre. Lines and translations keep their margins and padding. To override the default line padding, set `--blyrics-padding` or use `padding` with `!important`. Words have zero padding and margin.
+- **Translations and romanizations.** Each keeps its own `color` and `opacity`. Use `display: none` to hide either. A solid `background` fills the romanization box and `background: none` removes it. An explicit `--blyrics-romanized-bg-color` takes precedence.
+- **Scoped colours.** A selector such as `[data-agent="v2"]` can set the word colours for one singer. The renderer also reads `--blyrics-glow-color` on a word's `::after`, even though it draws no pseudo-element.
+- **Instrumental notes and credits.** Keep width, height and margins on `.blyrics--instrumental-icon`. The credits can change `color` under `.blyrics-container[data-credits-focused]`.
+- **Autoscroll.** Keep the `blyrics-line-scroll-duration`, `blyrics-line-scroll-timing-function` and `blyrics-line-scroll-start-easing` comment settings, including the side-specific duration and start easing settings. Duration formulas can use `--blyrics-line-scroll-abs-relative-index`, `--blyrics-line-scroll-relative-index` and `--blyrics-line-scroll-side`.
 
 ### What no longer shows
 
-- Paint on lyric elements: `opacity`, `filter`, `transform`, `scale`, `color`, `text-shadow`, `background`, `border`, `box-shadow`, `outline`, `-webkit-text-stroke`, `mix-blend-mode`. The variables below stand in for the common cases.
+- Other paint on lines and words: `opacity`, `filter`, `transform`, `scale`, `color`, `text-shadow`, `background`, `border`, `box-shadow`, `outline`, `-webkit-text-stroke`, `mix-blend-mode`. The variables below stand in for the common cases.
 - `animation`, `transition` and `@keyframes` on lyric elements. The renderer times its own effects.
 - `::before` / `::after` on lyric elements. The word's `::after` was the DOM renderer's sweep overlay; the WebGL renderer draws the sweep itself, so rules that only tuned it (`animation: none` and the like) need nothing. They take up no room either, on instrumental and no-lyrics lines too. A note on instrumental lines and the no-lyrics message and icon have variables (below).
 - The state classes are never set: `.blyrics--active`, `.blyrics--animating`, `.blyrics--paused` and `[data-word-state]` match nothing, so rules keyed off them do nothing, and variables set under them are never read. `.blyrics-user-scrolling` is still set on the container.
 - `:hover` on lines, except the opacity, blur, scale, word colour, text shadow and box of the hovered line and the opacity of the others, which have variables (below).
+
+### Changes to make by hand
+
+Keep manual changes outside the generated block so you can run `migrate --write` again. The CLI converts common opacity and filter rules into lists that count lines. If your theme timed a blur or zoom to the vocals, set the timing yourself.
+
+```css
+.blyrics-container {
+  --blyrics-line-blur-after: 0 2px 4px;
+  --blyrics-line-blur-after-step: 1s;
+  --blyrics-line-blur-after-easing: ease-out;
+  --blyrics-line-scale-after: 1 0.96 0.93;
+  --blyrics-line-scale-after-step: lines 1s;
+}
+```
+
+For synced scrolling lyrics, the upcoming line sharpens over its last two seconds. The scale uses the nearer of its line distance and time distance. To keep the CLI's blur values, omit the first declaration.
+
+- **Line effects.** `--blyrics-line-scale` sets resting scales, with `-before` and `-after` variants like the opacity and blur lists. The sung line still grows to `--blyrics-active-scale`. Reduced motion disables scaling by default.
+- **Timing.** The first valid step wins, from `--blyrics-line-blur-after-step` to `--blyrics-line-blur-step` to `--blyrics-line-effects-step`. Set `none` or `lines` to count lines, a positive duration to count song time, or `lines 1s` to combine them. An `-after` list counts down to the line's start. A `-before` list counts from 50ms after the line ends or the start of the next line, whichever comes later. Only the 50ms delay applies to the last line.
+- **Easing.** The same order applies to `--blyrics-line-blur-after-easing`, `--blyrics-line-blur-easing` and `--blyrics-line-effects-easing`. The first nonempty easing wins. An unknown easing falls back to `ease`. With none set, interpolation is linear.
+- **Edge fades.** Replace a mask used only to fade the lyrics with `--blyrics-fade` for both edges, or `--blyrics-fade-top` and `--blyrics-fade-bottom`. Set a length such as `40px` or a percentage of the view height. The default is `0`.
+- **Entry and credits.** Set `--blyrics-animate-decoration-entry: 0` to show translations and romanizations without sliding them in. Set `--blyrics-credits-fade-duration` to change the 300ms fade in scrolling lyrics and karaoke. Use `0s` to skip it. Reduced motion always skips both animations.
+
+Set these controls on `.blyrics-container`. See the [renderer reference](https://github.com/better-lyrics/braccato/blob/next/packages/core-rs/README.md#theming) for the complete timing rules.
 
 ### The replacements
 
@@ -166,7 +195,7 @@ It reads `style.rics` (compiled) or `style.css`, including the block `migrate` w
 - The last value holds beyond the end, so `1 0.5` dims every other line, and a trailing `0` hides the rest.
 - Blurs are in `px` or `rem` and mean what `blur()` means. Saturations and brightnesses are numbers, `1` for unchanged, and mean what `saturate()` and `brightness()` mean.
 - They are read once from `.blyrics-container`, so per-line selectors do not scope them, but `.blyrics-container[data-sync="richsync"]` or `[data-sync="synced"]` does.
-- The renderer interpolates between whole lines as the view scrolls, and eases the effects off while the reader scrolls. Rules under `.blyrics-user-scrolling` that undo the fade are not needed.
+- By default the renderer interpolates between whole lines as the view scrolls, and eases the effects off while the reader scrolls. Rules under `.blyrics-user-scrolling` that undo the fade are not needed.
 
 | DOM-renderer rule | WebGL list |
 | ----------------- | ---------- |
@@ -249,11 +278,11 @@ The shadows cross-fade rather than morph between offsets. A shadow on one word s
 }
 ```
 
-The box scales, fades and blurs with its line. Only solid colours are drawn: a gradient, an image or a dashed border is not, nor a box that changes when the line is sung or while the reader browses. The hovered line's box is `--blyrics-line-hover-bg-color` / `--blyrics-line-hover-border-color` (above).
+The box scales, fades and blurs with its line. Use solid colours. Even if the CLI flags a sung line's box as unsupported, you can change its colours. To do so, set `--blyrics-line-active-bg-color` and `--blyrics-line-active-border-color` by hand. The hovered line's `--blyrics-line-hover-bg-color` and `--blyrics-line-hover-border-color` take priority. Gradients, images, dashed borders and a separate browsing state for the box have no equivalent.
 
 **Romanization background.** The rounded box the renderer draws behind a romanization is `--blyrics-romanized-bg-color` (default `rgb(255 255 255 / 0.145)`; `transparent` draws none), with the radius of `.blyrics--romanized`'s `border-radius`. It is read per element, so `.blyrics--line > .blyrics--romanized { background: none }` becomes `.blyrics--line > .blyrics--romanized { --blyrics-romanized-bg-color: transparent }`. Only a colour is drawn: a gradient or image is not, nor a background that changes with state.
 
-**The instrumental icon.** `--blyrics-instrumental-icon` picks what instrumental lines show: `note` (the default, filling from the bottom), `dots` (Apple Music's three dots, lit one after another over the instrumental) or a CSS string such as `"♫"` or `"\266B"`, drawn at the line's font size, filling from the bottom and glowing like the note. While the instrumental plays, the icon swells to `--blyrics-instrumental-pulse-scale` (default 1, no pulse) and back once every `--blyrics-instrumental-pulse-duration` (default `1.5s`). They are read once from `.blyrics-container`.
+**The instrumental icon.** `--blyrics-instrumental-icon` picks what instrumental lines show: `note` (the default, filling from the bottom), `dots` (Apple Music's three dots, lit one after another over the instrumental) or a CSS string such as `"♫"` or `"\266B"`, drawn at the line's font size, filling from the bottom and glowing like the note. While the instrumental plays, the icon swells to `--blyrics-instrumental-pulse-scale` (default 1, no pulse) and back once every `--blyrics-instrumental-pulse-duration` (default `1.5s`). Set `--blyrics-instrumental-idle-opacity` to dim the icon outside the break and `--blyrics-instrumental-pulse-opacity` to vary its opacity as it pulses. Set these variables on `.blyrics-container`.
 
 ```css
 .blyrics--instrumental-icon { display: none; }
@@ -284,28 +313,28 @@ The box scales, fades and blurs with its line. Only solid colours are drawn: a g
 .blyrics-container[data-no-lyrics="true"] .blyrics--line { font-size: 2rem; }
 ```
 
-The CLI writes the message's `font-size` and `font-weight` onto the line only where that changes nothing on the current renderer: not where the theme sets them on the line already, not when they are relative (`em`, `%`), and not when the icon's `::before` would inherit them. It flags those for you.
+The CLI writes the message's `font-size` and `font-weight` onto the line only where that changes nothing on the 3.0 renderer: not where the theme sets them on the line already, not when they are relative (`em`, `%`), and not when the icon's `::before` would inherit them. It flags those for you.
 
-**Colours.** Set variables, not `color`:
+**Colours.** Use these variables for words and for changes while the line is sung.
 - `--blyrics-lyric-inactive-color`: words not yet sung.
 - `--blyrics-lyric-active-color`: the sung part of a word.
 - `--blyrics-glow-color`: the glow.
-- `--blyrics-translated-color`: translations and romanizations.
+- `--blyrics-translated-color` supplies the default colour for translations and romanizations. Set `--blyrics-translated-active-color` and `--blyrics-romanized-active-color` by hand for the sung line. The latter falls back to the translation's active colour.
 
 `--blyrics-text-color` with `--blyrics-inactive-opacity` / `--blyrics-active-opacity` still derive the first two. A colour with alpha is how a word or line is made translucent. A colour variable set to something that is not a colour counts as unset, so it falls back to its default rather than to transparent; use `transparent` to draw nothing.
 
-**Size.** The sung line's scale is `--blyrics-active-scale` (default 1) and the others' is `--blyrics-scale` (default 0.95), timed by `--blyrics-scale-transition-duration` and eased by `--blyrics-line-enter-easing` / `--blyrics-line-exit-easing`.
+**Size.** Use `--blyrics-active-scale` for the sung line (default 1). Other lines use `--blyrics-scale` (default 0.95) unless you supply a `--blyrics-line-scale` list. The transition uses `--blyrics-scale-transition-duration`, `--blyrics-line-enter-easing` and `--blyrics-line-exit-easing`.
 
 **Glow.**
 - Size: `--blyrics-highlight-glow-radius-from` / `--blyrics-highlight-glow-radius-to`.
-- Colour: `--blyrics-glow-color`, which can vary per word as above. It is read from the word, so set it on `.blyrics--word`, not its `::after`.
+- Colour: `--blyrics-glow-color`, which can vary per word as above. Both `.blyrics--word` and its `::after` can supply this variable.
 - `--blyrics-highlight-glow-filter-from/-to` are not read.
 
 **Word motion.** `--blyrics-word-wobble-transform-{from,peak,settle,to}`, `--blyrics-letter-wave-*`, the swipe stops `--blyrics-highlight-swipe-*`, and the `--blyrics-animate-*` switches all apply. Transforms there take translations and scales; rotations and skews are ignored. Every easing variable takes `linear()` as well as the keywords, `cubic-bezier()` and `steps()`, so spring curves can be written directly.
 
 - `--blyrics-word-wobble-scope: syllable` wobbles each syllable on its own, from its own start, about its own centre (`word`, the default, wobbles the word once from its first syllable). `--blyrics-word-wobble-duration-ratio` (default 0) lengthens the wobble by that many times the syllable's duration (the word's, in `word` scope).
 - Held words (`[data-long-word]`: sung for longer than `blyrics-long-word-threshold`) can do more. `--blyrics-letter-wave-spread` (a length, default 0) moves their letters apart at the wave's crest, the outermost by that length, and `--blyrics-letter-wave-glow` (a number, default 0) brightens each letter's glow at its crest (`1` is twice as bright). The comment setting `blyrics-long-word-max-letters = N;` keeps words of more than N letters from being held, however long they are sung.
-- `blyrics-letter-wave = long;` splits only held words into letters and waves those; other words move as one piece. It is what a theme that turned the DOM renderer's letter animation off for other words (`.blyrics--word:not([data-long-word]) .blyrics--letter { animation: none }`), or ran its own only on `[data-long-word]` letters, wants. The current renderer reads `long` as `false` and splits no word at all, so the CLI flags it instead of writing it: switch the setting once the theme is for the WebGL renderer only. Keyframes a theme runs on letters are not read, so their spread and glow have to be set by hand too.
+- `blyrics-letter-wave = long;` splits only held words into letters and waves those; other words move as one piece. It is what a theme that turned the DOM renderer's letter animation off for other words (`.blyrics--word:not([data-long-word]) .blyrics--letter { animation: none }`), or ran its own only on `[data-long-word]` letters, wants. The 3.0 renderer reads `long` as `false` and splits no word at all, so the CLI flags it instead of writing it: switch the setting once the theme is for the WebGL renderer only. Keyframes a theme runs on letters are not read, so their spread and glow have to be set by hand too.
 
 **Variables the WebGL renderer does not read:**
 - `--blyrics-highlight-glow-filter-*`
@@ -313,7 +342,7 @@ The CLI writes the message's `font-size` and `font-weight` onto the line only wh
 - the instrumental note's path, transform and easing variables (it draws the note itself)
 - `--blyrics-word-wobble-end-easing`
 - `--blyrics-image-glow-opacity-*`
-- the per-line `--blyrics-line-scroll-*`
+- the old `translate-y` and `end-easing` scroll settings and the `--blyrics-line-scroll-index`, `-active-index`, `-delta-px` and `-distance-px` inputs
 - `--blyrics-duration`, which nothing sets any more
 
 ### When something has no equivalent: ask
