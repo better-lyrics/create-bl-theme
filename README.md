@@ -69,6 +69,7 @@ It resolves `style.rics` (or `style.css`) in a directory, or takes a file path d
 
 - Auto-fixes the unambiguous changes: the renamed line-synced class and the dead `--blyrics-anim-delay` variable.
 - Flags the parts that need a human decision: word-level active state (now engine-driven), removed line-break hooks, and selectors that assumed the old flat word DOM.
+- Preserves original CSS and adds renderer bindings for simple top-level animations. Scoped selectors, competing animation rules and unsupported properties stay in the review list.
 - Rechecks that your `.rics` still compiles after writing.
 
 Most themes need nothing: every color, font, and layout variable is preserved. See the [styling reference](https://github.com/better-lyrics/better-lyrics/blob/master/STYLING.md) for the full selector and variable catalogue.
@@ -209,3 +210,18 @@ Use `create-bl-theme publish` to check your publishing status.
 ## License
 
 MIT
+
+### Playback keyframes
+
+Use the same top-level `@keyframes` in CSS or RICS. For a theme that animates individual timed spans, migration keeps `.blyrics--word { animation: lift 400ms linear; }` for older players and adds the binding below.
+
+```css
+@keyframes lift {
+  35% { transform: translateY(-0.1em); opacity: 0.9; }
+}
+.blyrics-container {
+  --blyrics-syllable-animation: lift 400ms;
+}
+```
+
+The other supported targets are `--blyrics-line-animation`, `--blyrics-word-animation` (the entire word group) and `--blyrics-letter-animation`. Without a duration a clip follows its lyric's duration. The renderer samples these bindings from playback time. Easing defaults to linear. Set `animation-timing-function` on individual stops for other curves. Review the result on a player with keyframe support before publishing.

@@ -9,6 +9,7 @@ import { fileURLToPath } from "url";
 import { imageSize } from "image-size";
 import { execSync, spawn } from "child_process";
 import { compileWithDetails } from "rics";
+import { translateAnimations } from "./animations.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1185,6 +1186,7 @@ function migrateSource(source) {
   // Flag: anything the auto-pass could not simplify.
   scanFlags(out, flags, /--blyrics-anim-delay/g, "dead-var-residual", "Leftover `--blyrics-anim-delay` reference the auto-pass could not simplify (nested fallback?). Replace it with a static delay; the engine no longer sets this variable.");
 
+  out = translateAnimations(out, changes, flags);
   dedupeFlags(flags);
   return { output: out, changes, flags };
 }

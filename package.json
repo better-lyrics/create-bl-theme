@@ -25,6 +25,7 @@
   "dependencies": {
     "image-size": "^2.0.2",
     "picocolors": "^1.1.1",
+    "postcss": "^8.5.35",
     "prompts": "^2.4.2",
     "rics": "^0.3.7"
   }
