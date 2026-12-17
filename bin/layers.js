@@ -42,6 +42,24 @@ export function layers(entries, vars, put, issue, note) {
     ["panel", plain.filter((d) => d.target === "panel" && !d.unsupported && !d.host && !d.browsing)],
     ["line:active", aura],
   ]) {
+    if (section === "panel") {
+      for (const d of list) {
+        if (!["mask-image", "-webkit-mask-image"].includes(d.prop)) continue;
+        try {
+          const value = resolve(d.value, vars).replace(/\s+/g, " ");
+          if (
+            value !== "none" &&
+            (!/^linear-gradient\(\s*(to bottom|180deg),/.test(value) || !gradient(value))
+          )
+            continue;
+          put("panel mask", value);
+          consumed.add(d);
+        } catch (e) {
+          issue(d.line, "declaration", "Panel mask — " + e.message);
+          consumed.add(d);
+        }
+      }
+    }
     const backgrounds = list.filter((d) => ["background", "background-color"].includes(d.prop));
     const last = backgrounds.at(-1);
     if (!last || !last.value.includes("gradient(")) continue;

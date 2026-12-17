@@ -27,7 +27,7 @@ fields(
 fields(
   "line",
   "line-",
-  "background=line-bg-color border-color border-width border-radius enter-easing exit-easing stage-background stage-border-width stage-border-color stage-radius stage-corners stage-hide-portrait",
+  "background=line-bg-color border-color border-width border-radius enter-easing exit-easing stage-background stage-border-width stage-border-color stage-radius stage-corners stage-hide-portrait browsing-duration browsing-easing browsing-scale browsing-active-border-color margin-top",
 );
 fields(
   "line",

@@ -21,10 +21,15 @@ Use this workflow for CSS and RICS written for Better Lyrics 3.0.2.2. The render
 | Minimum and maximum page widths in pixels | `responsive(2rem, 900px 3rem, <=480px 1.5rem)` |
 | Word state opacity, stacked shadows and long-word glow | `word` opacity fields, `text-shadow` and `glow { long-color: …; long-threshold: …; }` |
 | Separate opacity and filter transitions | `opacity-step`, `filter-step` and their easings inside focus sides |
+| Linear and elliptical background gradients | `panel backdrop` and `line:active backdrop` accept up to four layers |
+| Vertical alpha mask on the lyric stack | `panel mask` with two to eight stops that scroll with the content |
+| Stage backgrounds, inset outlines and superellipse corners | `line` fields beginning with `stage-`, including `stage-hide-portrait` for PiP |
+| Hover and surrounding rows | `line:hover` and `line` fields beginning with `browsing-` have independent timing |
+| Secondary row reveal | `panel decoration-duration`, `decoration-easing`, `decoration-from` and `translation-delay`. Check height and clipping separately. |
 | Icon and message pseudo-elements on an empty line | `panel` message and icon typography |
 | Sync, playback and fullscreen selectors | `when richsync`, `when paused`, `when fullscreen` and intersections |
 | Scroll, swipe, glow and wobble controls | `scroll`, `word { highlight { … } glow { … } }` and `word` |
-| Musical note pseudo-elements and SVG progress rings | Native instrumental text or `icon: ring` plus supported pulse and wave timing. Check custom paths and shadows. |
+| Musical note pseudo-elements and SVG progress rings | Native instrumental text, glow, pivot, blank rows and `pause-pulse-browsing`, or `icon: ring` with arc, track, stroke, gap, delay and duration controls. Check custom paths. |
 | Translations, romanization, instrumentals and credits | `translation`, `romanization`, `instrumental`, `credits` |
 | Animations on a line, word group, timed word span or letter | `line`, `word`, `syllable` or `letter` animation binding |
 

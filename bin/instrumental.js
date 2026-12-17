@@ -15,7 +15,13 @@ export function instrumental(entries, frames, vars, put, issue, report) {
     for (const d of local) {
       const { selector, prop, value, line } = d;
       if (!selector.endsWith(note)) continue;
-      if (selector === note) {
+      if (
+        selector === ".blyrics-container:is(:hover, .blyrics-user-scrolling) " + note &&
+        prop === "animation-play-state" &&
+        value === "paused"
+      ) {
+        put("instrumental pause-pulse-browsing", "true");
+      } else if (selector === note) {
         if (prop === "font-size") {
           try {
             put("instrumental font-size", resolve(value, vars));

@@ -346,3 +346,56 @@ test("maps stage plates, inset outlines and portrait exceptions", () => {
   ])
     assert.ok(block.includes("stage-" + pair), block);
 });
+
+test("maps separate browsing transitions and inset hover outlines", () => {
+  const { block, flags } = css(`
+ .blyrics-container:is(:hover, .blyrics-user-scrolling) > div:not(.blyrics--active):not(:hover) {opacity: .4; transition:opacity 300ms ease}
+ .blyrics-container:is(:hover, .blyrics-user-scrolling) > div:not(.blyrics--active):hover {opacity: 1;transition:opacity 100ms ease-in}
+ .blyrics-container .blyrics--line:hover{outline:1px solid white;outline-offset:-1px}
+ `);
+  assert.deepEqual(flags, []);
+  assert.match(block, /browsing-duration: 300ms;/);
+  assert.match(block, /browsing-opacity: .4;/);
+  assert.match(block, /line:hover \{[^}]*duration: 100ms;/);
+  assert.match(block, /border-color: white;/);
+  assert.ok(css(".blyrics-container .blyrics--line:hover{outline:1px dashed black}").flags.length);
+});
+
+test("maps viewport masks without interpreting horizontal or SVG masks as vertical fades", () => {
+  const { block, flags } = css(
+    ".blyrics-container{mask-image:linear-gradient(to bottom,transparent 0%, rgba(0,0,0,.72) 7%, black 15%, transparent 100%)}",
+  );
+  assert.deepEqual(flags, []);
+  assert.match(block, /mask: linear-gradient\(to bottom,/);
+  assert.equal(
+    css(
+      ".blyrics-container{mask-image:linear-gradient(to right, black, transparent);-webkit-mask-image:url(mask.svg)}",
+    ).flags.length,
+    2,
+  );
+});
+
+test("preserves the release scroll fallback when an authored duration is absent", () => {
+  const { block, flags, notes } = css(
+    "/* blyrics-line-scroll-duration = var(--line-scroll-uniform-duration); */",
+  );
+  assert.deepEqual(flags, []);
+  assert.match(block, /duration: 750ms;/);
+  assert.ok(notes.some((n) => n.message.includes("750ms")));
+  assert.match(
+    css(
+      ":root{--line-scroll-uniform-duration:220ms}/* blyrics-line-scroll-duration = var(--line-scroll-uniform-duration); */",
+    ).block,
+    /duration: 220ms;/,
+  );
+});
+
+test("keeps the two secondary row entries together and reports animated box metrics", () => {
+  const { block, flags } = css(`
+ @keyframes reveal {from {opacity:0; transform:translateY(-6px) scaleY(0.98); max-height:0} to {max-height:500px}}
+ .blyrics--line>.blyrics--romanized,.blyrics--line>.blyrics--translated{animation: reveal 0.5s ease-out backwards}
+ .blyrics--translated{animation-delay:0.15s}`);
+  assert.match(block, /decoration-from: translateY\(-6px\) scaleY\(0.98\);/);
+  assert.match(block, /translation-delay: 0.15s;/);
+  assert.ok(flags.some((f) => f.message.includes("animated height")));
+});

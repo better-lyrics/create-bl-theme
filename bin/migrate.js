@@ -1,3 +1,4 @@
+import { browsing } from "./browsing.js";
 import { stagePlates, pastExits } from "./plates.js";
 import { layers } from "./layers.js";
 import { instrumental } from "./instrumental.js";
@@ -155,6 +156,26 @@ function builtIn(d, vars) {
   const { target, prop, value, selector } = d;
   if (d.condition) return;
   if (
+    selector === "[is-mweb-modernization-enabled] .blyrics-container" &&
+    ["backdrop-filter:none", "filter:none", "border:0", "background:none"].includes(prop + ":" + value)
+  )
+    return "Mobile page resets remain in the original page CSS.";
+  if (selector === ".blyrics-container" && prop === "filter" && value === "none")
+    return "The native panel has no default filter.";
+  if (
+    selector === '.blyrics-container[data-layout="stage"] > :is(.blyrics--line, .blyrics-credits)' &&
+    prop === "filter" &&
+    value === "none"
+  )
+    return "Stage draws rows without scrolling focus filters.";
+  if (
+    /^\.blyrics--(?:romanized|translated) \.blyrics-background-lyric$/.test(selector) &&
+    prop === "font-size" &&
+    value === "1em"
+  )
+    return "The secondary row already uses its own font size.";
+
+  if (
     selector === '.blyrics-container[data-no-lyrics="true"] .blyrics-line-main' &&
     ["position:relative", "min-height:1lh"].includes(prop + ":" + value)
   )
@@ -237,6 +258,15 @@ function builtIn(d, vars) {
   if (prop === "transform-origin" && target === "line" && /^(?:left|right|center) center$/.test(value))
     return "The renderer anchors scale at the aligned edge.";
   if (["translation", "romanization"].includes(target)) {
+    if (prop === "transition" && value === "var(--lyrics-opacity-transition)" && !d.active) {
+      const same = vars.get("--lyrics-opacity-transition");
+      if (
+        same &&
+        same.startsWith("opacity ") &&
+        vars.has(target === "romanization" ? "--romanized-lyric-visibility" : "--translated-lyric-visibility")
+      )
+        return "The secondary row fades with its parent line.";
+    }
     if (prop === "border" && /^(none|0)$/.test(value)) return "Secondary rows have no border.";
     if (prop === "background" && value === "none" && target === "translation")
       return "Translation rows are transparent.";
@@ -317,6 +347,49 @@ function convert(model, state, issue, define, note) {
       entry.scopes.some((s) => s.includes("richsync") || s.includes("synced"))
     )
       syncDefined.add(entry.prop);
+  browsing(entries, vars, put, consumed, issue, note, syncDefined);
+  const reveal = entries.filter(
+    (d) =>
+      !d.condition &&
+      /^\.blyrics--line>\.blyrics--(?:romanized|translated)$/.test(d.selector) &&
+      d.prop === "animation",
+  );
+  if (
+    ["romanization", "translation"].every((target) => reveal.some((d) => d.target === target)) &&
+    reveal.every((d) => d.value === reveal[0].value)
+  ) {
+    const m = /^([\w-]+) ([.\d]+m?s) (cubic-bezier\([^)]+\)|ease|linear|ease-out) backwards$/.exec(
+      reveal[0].value,
+    );
+    const frame = m && model.frames.get(m[1]);
+    const start = frame?.nodes?.find((n) => n.selector === "from");
+    const transform = start?.nodes.find((n) => n.prop === "transform")?.value;
+    if (
+      transform &&
+      /^translateY\(-?[.\d]+(?:px|em)\)(?: scaleY\([.\d]+\))?$/.test(transform) &&
+      start.nodes.some((n) => n.prop === "opacity" && n.value === "0")
+    ) {
+      put("panel decoration-duration", m[2]);
+      put("panel decoration-easing", m[3]);
+      put("panel decoration-from", transform);
+      for (const d of reveal) consumed.add(d);
+      for (const d of entries)
+        if (
+          !d.condition &&
+          d.selector === ".blyrics--translated" &&
+          d.prop === "animation-delay" &&
+          /^[.\d]+m?s$/.test(d.value)
+        ) {
+          put("panel translation-delay", d.value);
+          consumed.add(d);
+        }
+      issue(
+        reveal[0].line,
+        "keyframe",
+        "Secondary reveal keeps transform, opacity and timing. Check clipping, margins and animated height.",
+      );
+    }
+  }
   for (const d of entries)
     if (
       d.singer &&
@@ -334,6 +407,15 @@ function convert(model, state, issue, define, note) {
   for (const d of entries) {
     const { prop, target, selector, line } = d;
     if (consumed.has(d)) continue;
+    if (
+      !d.condition &&
+      selector === ".blyrics-pip-lyrics .blyrics--romanized" &&
+      ((prop === "padding" && d.value === "initial" && out.get("romanization padding") === "0") ||
+        (prop === "border-radius" && d.value === "0" && out.get("romanization border-radius") === "0"))
+    ) {
+      note(line, "PiP uses the same romanization spacing as the main panel.");
+      continue;
+    }
     if (
       !d.condition &&
       selector === ".blyrics-pip-shell .blyrics-container" &&
@@ -585,6 +667,22 @@ function convert(model, state, issue, define, note) {
   }
   for (const [key, { value, line }] of model.settings) {
     try {
+      if (
+        /^line-scroll-(?:(?:active|above|below)-)?duration$/.test(key) &&
+        value === "var(--line-scroll-uniform-duration)" &&
+        !model.entries.some((d) => d.prop === "--line-scroll-uniform-duration")
+      ) {
+        put(settings.get(key), "750ms");
+        note(
+          line,
+          "The theme never defines --line-scroll-uniform-duration. Release playback falls back to 750ms.",
+        );
+        continue;
+      }
+      if (key === "add-extra-top-padding" && /^(true|false)$/.test(value)) {
+        note(line, "The release does not read this setting. Use panel content-top for an explicit inset.");
+        continue;
+      }
       if (key === "letter-wave" && /^(true|false)$/i.test(value)) {
         waveEnabled = value.toLowerCase() === "true";
         waveLine = line;
