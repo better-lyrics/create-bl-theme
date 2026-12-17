@@ -281,3 +281,12 @@ test("binds SVG ring timing in its nested section", () => {
   assert.match(block, /icon: ring/);
   assert.match(block, /ring \{\s+wave-duration: 900ms/);
 });
+
+test("apostrophes in RICS comments cannot hide an existing block from --write", () => {
+  const input = "// don't touch\n@lyrics { line { font-family: 'Satoshi'; } }\n";
+  const result = migrateSource(input);
+  assert.equal(result.block, "");
+  assert.equal(result.output, input);
+  assert.equal(result.flags[0].line, 2);
+  assert.equal(result.flags[0].code, "existing");
+});

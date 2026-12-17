@@ -624,12 +624,12 @@ export function migrateSource(source, { rics = true } = {}) {
     seen.add(key);
   };
   const unchanged = { output: source, block: "", flags, notes };
-  const clean = source.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (s) =>
-    s.replace(/[^\n]/g, " "),
-  );
-  const existing = /@lyrics\s*\{/.exec(
-    rics ? clean.replace(/\/\/[^\n]*/g, (s) => " ".repeat(s.length)) : clean,
-  );
+  if (source.length > 1048576) throw new Error("Theme exceeds the 1 MiB size limit");
+  const skipped = rics
+    ? /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g
+    : /\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
+  const clean = source.replace(skipped, (s) => s.replace(/[^\n]/g, " "));
+  const existing = /@lyrics\s*\{/.exec(clean);
   if (existing) {
     if (!source.includes(marker))
       issue(
@@ -639,7 +639,6 @@ export function migrateSource(source, { rics = true } = {}) {
       );
     return unchanged;
   }
-  if (source.length > 1048576) throw new Error("Theme exceeds the 1 MiB size limit");
   const model = readSource(source, rics, issue, note);
   const keys = new Map();
   function define(name, body) {
