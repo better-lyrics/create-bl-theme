@@ -9,7 +9,13 @@ export function instrumental(entries, frames, vars, put, issue, report) {
   const content = local.findLast((d) => d.selector === note && d.prop === "content");
   const hidden = local.findLast((d) => d.selector === ".blyrics--instrumental-icon" && d.prop === "display");
   if (hidden?.value === "none" && content && /^(?:"[^"]+"|'[^']+')$/.test(content.value)) {
-    put("instrumental icon", content.value);
+    try {
+      put("instrumental icon", content.value);
+    } catch (e) {
+      issue(content.line, "declaration", "Instrumental icon — " + e.message);
+      consumed.add(content);
+      return consumed;
+    }
     consumed.add(content);
     consumed.add(hidden);
     for (const d of local) {
@@ -149,13 +155,11 @@ function pulseFrames(frame, vars, put) {
     return false;
   const m = /^0px 0px ([.\d]+px) (.+)$/.exec(val(mid, "text-shadow"));
   if (!m || ![start, mid].every((ns) => /^(?:0?\.\d+|0|1)$/.test(val(ns, "opacity")))) return false;
-  let color;
   try {
-    color = resolve(m[2], vars);
+    put("instrumental pulse-glow-color", resolve(m[2], vars));
   } catch {
     return false;
   }
-  put("instrumental pulse-glow-color", color);
   put("instrumental pulse-glow-radius", m[1]);
   put("instrumental pulse-origin", "bottom");
   put("instrumental pulse-from-opacity", val(start, "opacity"));

@@ -515,7 +515,11 @@ function convert(model, state, issue, define, note) {
     ) {
       const kind = selector.endsWith(":before") ? "icon" : selector.endsWith(":after") ? "message" : null;
       if (kind && prop === "content" && /^("[^"]*"|'[^']*')$/.test(d.value)) {
-        put("panel no-lyrics-" + (kind === "icon" ? "icon" : "text"), d.value);
+        try {
+          put("panel no-lyrics-" + (kind === "icon" ? "icon" : "text"), d.value);
+        } catch (e) {
+          issue(line, "declaration", prop + " on " + selector + " — " + e.message);
+        }
         continue;
       }
       const common = { "font-size": "size", "font-weight": "weight", color: "color" };

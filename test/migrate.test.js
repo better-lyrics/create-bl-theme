@@ -437,3 +437,14 @@ test("recognizes matching line palettes on both kinds of note without swallowing
     ),
   );
 });
+
+test("unsafe message and note literals produce located warnings without aborting migration", () => {
+  const { block, flags } = css(`.blyrics--line {font-size: 24px}
+.blyrics-container[data-no-lyrics="true"] .blyrics--line::after {content:"Sorry; no lyrics"}
+.blyrics--instrumental-icon {display:none}
+.blyrics--instrumental.blyrics--line::after {content:"{♫}"}`);
+  assert.match(block, /font-size: 24px/);
+  for (const line of [2, 4])
+    assert.ok(flags.some((f) => f.line === line && f.message.includes("Resolve to a literal")));
+  assert.doesNotMatch(block, /Sorry|♫/);
+});
