@@ -303,3 +303,17 @@ test("maps layered gradients in source order and keeps unsupported gradient dire
   assert.match(block, /margin-inline: -8px;/);
   assert.equal(css(".blyrics-container{background:linear-gradient(12deg,black,white)}").flags.length, 1);
 });
+
+test("keeps clock and stroke parameters on procedural rings and flags a custom path", () => {
+  const { block, flags } = css(`
+ .blyrics--instrumental{--ind:56px;--wave-ms:900ms;--flat-d:path("M0 1");--ring-color:#abc;--track-color:#999;--lead:1s;--dur-scale:1;--dur-trim:0.8s;--dur:max(0.2s,calc(var(--blyrics-duration,5s)*var(--dur-scale)-var(--dur-trim)))}
+ .blyrics--instrumental .blyrics--instrumental-icon{width:var(--ind)}
+ .blyrics--instrumental .blyrics--instrumental-bg{stroke-width:1.9;d:path("M10 2")}
+ `);
+  assert.match(block, /arc-color: #abc/);
+  assert.match(block, /track-color: #999/);
+  assert.match(block, /trim: 0.8s/);
+  assert.match(block, /stroke-width: 1.9/);
+  assert.equal(flags.length, 1);
+  assert.equal(flags[0].line, 4);
+});

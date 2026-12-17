@@ -167,7 +167,7 @@ export function normalize(path, value) {
       throw new Error("Expected a time in ms or s");
   }
   if (
-    / (?:color|active-color|background|border-color)$/.test(path) &&
+    / (?:color|active-color|arc-color|track-color|background|border-color)$/.test(path) &&
     !path.startsWith("panel ") &&
     /gradient\(|url\(|light-dark\(|\bcurrentColor\b|\b(?:oklch|oklab|rgb|hsl)\(from|\bcalc\(/i.test(v)
   )
