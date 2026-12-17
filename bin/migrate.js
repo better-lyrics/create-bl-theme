@@ -1,3 +1,4 @@
+import { instrumental } from "./instrumental.js";
 import { animation, wave } from "./animations.js";
 import { declaration, isHostVar, normalize, settings, variable } from "./fields.js";
 import { readSource, resolve } from "./source.js";
@@ -54,6 +55,10 @@ function focusLists(candidates, out) {
         list.push(hit?.values[name] ?? neutral);
       }
       while (list.length > 1 && list.at(-1) === list.at(-2)) list.pop();
+      if (list.length > 2) {
+        const key = "line focus " + side + " " + (name === "opacity" ? "opacity" : "filter") + "-step";
+        if (out.has(key)) out.set(key, "lines");
+      }
       return list.join(" ");
     });
     if (sides[0] === sides[1]) {
@@ -65,20 +70,205 @@ function focusLists(candidates, out) {
   }
 }
 
+function wordStates(entries, vars, put, issue) {
+  const consumed = new Set();
+  const states = {};
+  for (const d of entries) {
+    if (
+      d.condition ||
+      d.prop !== "opacity" ||
+      !/^(?:\.blyrics-container(?:\[data-sync=["']?richsync["']?\])? )?(?:\.blyrics--line )?\.blyrics--word\[data-word-state=["']?(active|past|upcoming)["']?\]$/.test(
+        d.selector,
+      )
+    )
+      continue;
+    states[d.selector.match(/data-word-state=["']?(\w+)/)[1]] = d;
+  }
+  if (!states.upcoming || !states.active || !states.past) return consumed;
+  const live = new Map(vars),
+    past = new Map(vars);
+  for (const d of entries) {
+    if (d.condition || !d.prop.startsWith("--")) continue;
+    const selector = d.selector.replace(/^\.blyrics-container(?:\[data-sync="richsync"\])? /, "");
+    if (
+      selector ===
+      '.blyrics--line.blyrics--animating:has([data-word-state="active"], [data-word-state="past"]):has([data-word-state="upcoming"], [data-word-state="active"])'
+    )
+      live.set(d.prop, d.value);
+    if (
+      selector ===
+      '.blyrics--line:has([data-word-state="past"]):not(:has([data-word-state="upcoming"], [data-word-state="active"]))'
+    )
+      past.set(d.prop, d.value);
+  }
+  try {
+    const read = (state, scope) => normalize("word opacity", resolve(states[state].value, scope));
+    const a = read("upcoming", live),
+      b = read("active", live),
+      c = read("past", live);
+    const before = read("upcoming", vars),
+      after = read("past", past);
+    put("word upcoming-opacity", a);
+    put("word active-opacity", b);
+    put("word past-opacity", c);
+    put("line focus before opacity", "1 " + after);
+    put("line focus after opacity", "1 " + before);
+    for (const d of Object.values(states)) consumed.add(d);
+  } catch (e) {
+    issue(states.active.line, "variable", "Word opacity — " + e.message);
+  }
+  return consumed;
+}
+
+function widthRule(d) {
+  if (d.unsupported || d.partial || d.active || d.singer || d.host) return;
+  if (
+    d.prop !== "--blyrics-font-size" &&
+    !(d.prop === "font-size" && ["line", "panel", "backing"].includes(d.target))
+  )
+    return;
+  const width = d.condition?.match(/^@media (?:screen and )?\((min|max)-width:\s*(\d+(?:\.\d+)?px)\)$/i);
+  if (width) return (width[1].toLowerCase() === "max" ? "<=" : "") + width[2];
+}
+
+function singerField(d, vars, put) {
+  const field = {
+    "text-align": "align",
+    "justify-content": "align",
+    "--blyrics-lyric-active-color": "active-color",
+    "--blyrics-glow-color": "glow-color",
+    "--blyrics-lyric-inactive-color": "color",
+    color: "color",
+  }[d.prop];
+  if (!field || d.target !== "line" || d.partial) throw new Error("Unsupported singer style");
+  let v = resolve(d.value, vars);
+  if (field === "align") {
+    v = v.replace(/^flex-/, "");
+    if (!/^(left|right|start|end|center)$/.test(v)) throw new Error("Unsupported singer alignment");
+  }
+  put("singer(" + d.singer + ") " + field, v);
+}
+
+function builtIn(d, vars) {
+  const { target, prop, value, selector } = d;
+  if (d.condition) return;
+  if (target === "word" && prop === "white-space" && value === "normal" && !d.unsupported)
+    return "Native wrapping follows Unicode line-break opportunities.";
+  if (
+    selector === ".blyrics--instrumental-icon" &&
+    vars.has("--blyrics-instrumental-icon-size") &&
+    ((prop === "height" && value === "var(--blyrics-instrumental-icon-size)") ||
+      (prop === "width" &&
+        value ===
+          "calc(var(--blyrics-instrumental-icon-size) + var(--blyrics-instrumental-icon-size) / 3)") ||
+      (prop === "margin-left" && value === "calc(var(--blyrics-instrumental-icon-size) / -3)"))
+  )
+    return "The renderer sizes and positions the note around the icon size.";
+  if (target === "line" && !d.partial && !d.important && ["padding", "padding-block"].includes(prop))
+    return "Release line padding is !important. Keep the gap set by --blyrics-padding.";
+  if (
+    selector.includes(".blyrics-line-synced-word") &&
+    (((prop === "animation" || prop === "transition") && value === "none") ||
+      (prop === "animation-delay" && value === "0s"))
+  )
+    return "Line-synced words use the line timing.";
+  if (selector.includes(".blyrics-word-highlight") && prop === "text-shadow" && value === "none")
+    return "Only the base glyph layer casts a shadow.";
+  if (
+    selector.includes(".blyrics-zero-dur-animate") &&
+    ((prop === "animation" && value === "none") ||
+      (/^(animation-delay|transition-duration)$/.test(prop) && /^0m?s$/.test(value)))
+  )
+    return "Zero-duration words settle immediately.";
+  if (d.unsupported) return;
+  if (
+    d.browsing &&
+    ((prop === "visibility" && value === "visible") || (prop === "transition" && value === "none"))
+  )
+    return "Native browsing shows rows and uses hover timing.";
+  if (
+    (prop === "font-style" && value === "normal") ||
+    (prop === "text-rendering" && ["auto", "optimizeLegibility"].includes(value))
+  )
+    return "Native text uses upright shaped glyphs.";
+  if (
+    target === "highlight" &&
+    ((prop === "text-shadow" && value === "none") ||
+      (["font-family", "font-weight"].includes(prop) && value === "inherit"))
+  )
+    return "The highlight shares the base glyphs.";
+  if (prop === "width" && target === "romanization" && value === "auto")
+    return "Romanization uses automatic sizing.";
+  if (
+    prop === "transition" &&
+    value.includes("var(--blyrics-lyric-scroll-duration)") &&
+    !vars.has("--blyrics-lyric-scroll-duration")
+  )
+    return "The release scroll-duration variable is unset, so the browser ignores the transition.";
+  if (prop === "transform-origin" && target === "line:rtl" && value === "right center")
+    return "RTL scale is anchored to the right.";
+  if (
+    target === "panel" &&
+    ((["overflow", "overflow-y"].includes(prop) && ["visible", "auto"].includes(value)) ||
+      (prop === "height" && value === "auto") ||
+      (prop === "max-height" && value === "none") ||
+      (prop === "scroll-behavior" && value === "smooth"))
+  )
+    return "The host retains panel CSS and owns scrolling.";
+  if (prop === "transform-origin" && target === "line" && /^(?:left|right|center) center$/.test(value))
+    return "The renderer anchors scale at the aligned edge.";
+  if (["translation", "romanization"].includes(target)) {
+    if (prop === "border" && /^(none|0)$/.test(value)) return "Secondary rows have no border.";
+    if (prop === "background" && value === "none" && target === "translation")
+      return "Translation rows are transparent.";
+    if (prop === "margin-left" && value === "auto" && (d.singer || selector.includes("data-direction")))
+      return "Secondary rows inherit the line's alignment.";
+  }
+  if (["word", "syllable"].includes(target)) {
+    if (prop === "transform" && d.active && /^translateY\(0(?:px|em)?\)$/.test(value))
+      return "Word rise settles at the baseline.";
+    if (prop === "animation" && value === "none" && (d.active || selector.includes('data-sync="synced"')))
+      return "Word rise is driven by timing.";
+    if (prop === "white-space" && value === "nowrap" && target === "word")
+      return "The renderer wraps at word boundaries.";
+  }
+}
+
 function convert(model, state, issue, define, note) {
-  const out = new Map();
+  const out = new Map(
+    model.entries.length
+      ? [
+          ["translation margin", "8px 0 0"],
+          ["romanization margin", "8px 0 0"],
+          ["romanization padding", "calc(0.25rem + 1px) calc(0.75rem + 1px)"],
+        ]
+      : [],
+  );
   const candidates = [],
     clips = new Map(),
     options = {};
   const vars = new Map();
-  const entries = model.entries.filter((d) => d.scopes.some((s) => match(s, state)));
+  const syncState =
+    model.settings.get("disable-richsync")?.value === "true"
+      ? state.map((s) => (s === "richsync" ? "synced" : s))
+      : state;
+  const entries = model.entries.filter((d) => d.scopes.some((s) => match(s, syncState)));
   const scopedVars = new Set(
     entries
-      .filter((d) => (d.unsupported || d.condition || d.partial || d.active) && d.prop.startsWith("--"))
+      .filter(
+        (d) =>
+          (d.unsupported || (d.condition && !widthRule(d)) || d.partial || d.active) &&
+          !d.singer &&
+          !d.long &&
+          d.prop.startsWith("--"),
+      )
       .map((d) => d.prop),
   );
   for (const d of entries) {
     if (
+      !d.singer &&
+      !d.long &&
+      !d.paired &&
       !d.condition &&
       !d.unsupported &&
       !d.host &&
@@ -92,11 +282,173 @@ function convert(model, state, issue, define, note) {
   const put = (key, value, fallback = false) => {
     if (!fallback || !out.has(key)) out.set(key, normalize(key, value));
   };
+  const singerVars = new Map(),
+    sizes = new Map();
+  const consumed = wordStates(entries, vars, put, issue);
+  for (const entry of instrumental(entries, model.frames, vars, put, issue, note)) consumed.add(entry);
+  const syncDefined = new Set();
+  for (const entry of model.entries)
+    if (
+      entry.prop.startsWith("--") &&
+      !entry.unsupported &&
+      !entry.condition &&
+      entry.scopes.some((s) => s.includes("richsync") || s.includes("synced"))
+    )
+      syncDefined.add(entry.prop);
+  for (const d of entries)
+    if (
+      d.singer &&
+      !d.unsupported &&
+      !d.condition &&
+      !d.partial &&
+      d.target === "line" &&
+      d.prop.startsWith("--")
+    ) {
+      if (!singerVars.has(d.singer)) singerVars.set(d.singer, new Map(vars));
+      singerVars.get(d.singer).set(d.prop, d.value);
+    }
   let waveEnabled = true,
     waveLine = 1;
   for (const d of entries) {
     const { prop, target, selector, line } = d;
+    if (consumed.has(d)) continue;
+    if (
+      !d.condition &&
+      selector === ".blyrics-pip-shell .blyrics-container" &&
+      prop === "--blyrics-target-scroll-pos-ratio"
+    ) {
+      try {
+        put("scroll pip-target", resolve(d.value, vars));
+      } catch (e) {
+        issue(line, "setting", prop + " — " + e.message);
+      }
+      continue;
+    }
+    if (
+      !d.condition &&
+      /^\s*\.blyrics-container\[data-no-lyrics=["']true["']\] \.blyrics--line(?::(?:before|after)|::(?:before|after)| > span)?$/.test(
+        selector,
+      )
+    ) {
+      const kind = selector.endsWith(":before") ? "icon" : selector.endsWith(":after") ? "message" : null;
+      if (kind && prop === "content" && /^("[^"]*"|'[^']*')$/.test(d.value)) {
+        put("panel no-lyrics-" + (kind === "icon" ? "icon" : "text"), d.value);
+        continue;
+      }
+      const common = { "font-size": "size", "font-weight": "weight", color: "color" };
+      const fields =
+        kind === "icon"
+          ? { ...common, "line-height": "line-height", "margin-bottom": "gap" }
+          : { ...common, "letter-spacing": "spacing" };
+      if (kind && Object.hasOwn(fields, prop)) {
+        try {
+          put("panel " + kind + "-" + fields[prop], resolve(d.value, vars));
+        } catch (e) {
+          issue(line, "declaration", prop + " on " + selector + " — " + e.message);
+        }
+        continue;
+      }
+      if (
+        !kind &&
+        selector.endsWith(".blyrics--line") &&
+        ["align-items", "text-align"].includes(prop) &&
+        d.value === "center"
+      ) {
+        put("panel message-align", "center");
+        continue;
+      }
+      if (
+        !kind &&
+        selector.endsWith(".blyrics--line") &&
+        [
+          "position:relative",
+          "top:auto",
+          "left:auto",
+          "transform:none",
+          "filter:none",
+          "display:flex",
+          "flex-direction:column",
+        ].includes(prop + ":" + d.value)
+      ) {
+        note(line, "The empty state stacks the icon and message in one row group.");
+        continue;
+      }
+      if (
+        selector.endsWith(" > span") &&
+        prop === "display" &&
+        d.value === "none" &&
+        entries.some(
+          (x) =>
+            x.selector.endsWith(".blyrics--line::after") &&
+            x.prop === "content" &&
+            !x.condition &&
+            x.selector.startsWith(selector.split(" > ")[0]),
+        )
+      ) {
+        note(line, "The message replaces the original empty-state text.");
+        continue;
+      }
+    }
     const custom = prop.startsWith("--blyrics-");
+    if (
+      d.exceptChorus &&
+      !d.unsupported &&
+      !d.condition &&
+      target === "line" &&
+      ["text-align", "justify-content"].includes(prop)
+    )
+      put("singer(v1000) align", "center");
+    else if (d.exceptChorus && prop !== "transform-origin") {
+      issue(line, "scope", prop + " depends on " + selector);
+      continue;
+    }
+    const reason = builtIn(d, vars);
+    if (reason) {
+      note(line, reason);
+      continue;
+    }
+    const width = widthRule(d);
+    if (width || d.singer || d.long || d.paired) {
+      try {
+        if (
+          !width &&
+          (d.condition ||
+            d.unsupported ||
+            d.partial ||
+            d.active ||
+            [d.singer, d.long, d.paired].filter(Boolean).length > 1)
+        )
+          throw new Error("Unsupported combination of selectors");
+        if (width) {
+          const key = target === "backing" ? "backing font-size" : "line font-size";
+          if (!sizes.has(key)) sizes.set(key, []);
+          sizes.get(key).push(width + " " + normalize(key, resolve(d.value, vars)));
+        } else if (d.singer) singerField(d, singerVars.get(d.singer) || vars, put);
+        else if (
+          d.long &&
+          prop === "--blyrics-glow-color" &&
+          ["word", "syllable", "highlight"].includes(target)
+        ) {
+          put("word glow long-color", resolve(d.value, vars));
+          put("word glow long-threshold", model.settings.get("long-word-threshold")?.value || "1500");
+        } else if (d.paired && target === "translation" && prop === "font-size")
+          put("translation paired-font-size", resolve(d.value, vars));
+        else throw new Error("Unsupported conditional style");
+      } catch (e) {
+        issue(line, "scope", prop + " depends on " + selector + " — " + e.message);
+      }
+      continue;
+    }
+    if (
+      d.value !== "var(--blyrics-font-size)" &&
+      !d.host &&
+      !d.unsupported &&
+      !d.condition &&
+      !d.partial &&
+      (prop === "--blyrics-font-size" ||
+        (prop === "font-size" && ["backing", "line", "panel"].includes(target)))
+    )
+      sizes.delete(target === "backing" ? "backing font-size" : "line font-size");
     if (
       prop === "font-family" &&
       ["translation", "romanization", "credits"].includes(target) &&
@@ -150,6 +502,14 @@ function convert(model, state, issue, define, note) {
       if ([...d.value.matchAll(/var\(\s*(--[\w-]+)/g)].some((match) => scopedVars.has(match[1]))) {
         issue(line, "variable", prop + " uses a value that varies by lyric or unsupported state");
       }
+      if (d.target === "panel" && prop === "text-align") {
+        for (const [id, align] of [
+          ["v2", "right"],
+          ["v3", "right"],
+          ["v1000", "center"],
+        ])
+          put("singer(" + id + ") align", align, true);
+      }
       if (custom) {
         const key = prop.slice(10);
         if (key.startsWith("letter-wave-")) {
@@ -159,9 +519,14 @@ function convert(model, state, issue, define, note) {
           waveLine = line;
         } else if (!["active-opacity", "inactive-opacity", "text-color"].includes(key)) variable(key, v, put);
       } else {
-        declaration(d, v, put, (values) => candidates.push({ values, range: d.range }));
+        declaration(d, v, put, (values) => candidates.push({ values, range: d.range }), out);
       }
     } catch (e) {
+      const missing = e.message.match(/^No portable value for (--[\w-]+)$/)?.[1];
+      if (missing && syncDefined.has(missing) && !state.includes("richsync") && !state.includes("synced")) {
+        note(line, "Timing-specific variable " + missing + " only applies in its defined sync states.");
+        continue;
+      }
       issue(line, "declaration", prop + " on " + selector + " — " + e.message);
     }
   }
@@ -215,6 +580,10 @@ function convert(model, state, issue, define, note) {
         continue;
       issue(line, "setting", "blyrics-" + key + " — " + e.message);
     }
+  }
+  for (const [key, steps] of sizes) {
+    const base = out.get(key) || (key.startsWith("backing") ? "0.75em" : "3rem");
+    put(key, "responsive(" + [base, ...steps].join(", ") + ")");
   }
   focusLists(candidates, out);
   for (const [target, decls] of clips) {
@@ -285,6 +654,8 @@ export function migrateSource(source, { rics = true } = {}) {
     return id;
   }
   const inputs = model.entries.flatMap((d) => d.scopes.flat());
+  if (inputs.includes("synced") && model.settings.get("disable-richsync")?.value === "true")
+    inputs.push("richsync");
   const states = axes.reduce(
     (states, axis) =>
       states.flatMap((state) => [state, ...axis.filter((t) => inputs.includes(t)).map((t) => [...state, t])]),

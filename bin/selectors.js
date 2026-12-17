@@ -268,6 +268,49 @@ export function classify(selector) {
     ? ["richsync", "synced"].map((x) => terms.map((t) => (t === "timed" ? x : t)))
     : [terms];
   const result = { scopes, selector, specificity: specificity(selector) };
+  s = s.replace(/\[data-direction=["']?rtl["']?\]/g, ".blyrics-rtl");
+  s = s.replace(/(?:\[data-agent\])?:not\(\[data-agent=["']?v1["']?\]\)/, () => {
+    result.singer = "secondary";
+    return "";
+  });
+  s = s.replace(/\[data-agent=["']?(v\d{1,10})["']?\]/, (m, id, offset) => {
+    if (result.singer || s.slice(0, offset).endsWith(":not(")) return m;
+    result.singer = id;
+    return offset === 0 || /\s/.test(s[offset - 1]) ? ".blyrics--line" : "";
+  });
+  s = s.replace(/:not\(\[data-agent=["']?v1000["']?\]\)/, () => {
+    result.exceptChorus = true;
+    return "";
+  });
+  s = s.replaceAll('[data-long-word="true"]', "[data-long-word]");
+  s = s.replace(/:not\(\[data-no-lyrics=["']?true["']?\]\)/g, "");
+  s = s.replace(
+    /:not\(\.blyrics--active\.blyrics--animating\):has\(\[data-word-state=["']?(past|upcoming)["']?\]\)/g,
+    (_, state) =>
+      state === "past" ? ":has(~ .blyrics--active)" : ":not(.blyrics--active):not(:has(~ .blyrics--active))",
+  );
+  s = s.replace(
+    /\.blyrics--line:not\(\.blyrics--active\):not\(\.blyrics--animating\)(?=\s+\.blyrics--word)/g,
+    ".blyrics--line",
+  );
+  s = s.replace(/\.blyrics--(romanized|translated)\s+\.blyrics--word$/, ".blyrics--$1");
+  s = s.replace(
+    /\.blyrics-background-line\s*>\s*\.blyrics-bidi-run\s*>\s*(?:\.blyrics-word-group)?\.blyrics-background-lyric$/,
+    ".blyrics-background-lyric",
+  );
+  if (s.includes("[data-long-word]")) {
+    result.long = true;
+    s = s.replace("[data-long-word]", "");
+  }
+  if (s.includes('[data-romanized="true"]')) {
+    result.paired = true;
+    s = s.replace('[data-romanized="true"]', "");
+  }
+  s = s.replace(
+    /(\.blyrics--line(?:\.blyrics--active|:not\(\.blyrics--active\))?)\s*>\s*span\s*>\s*(?=\.blyrics--word)/g,
+    "$1 ",
+  );
+  s = s.replace(/\.blyrics--line:not\(\.blyrics--active\)(?=\s+\.blyrics--word)/g, ".blyrics--line");
   const parts = compounds(s);
   const last = parts.at(-1)?.compound || "";
   const own = simples(last);

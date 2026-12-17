@@ -41,6 +41,21 @@ export function transition(d, value, put) {
   for (const part of postcss.list.comma(value)) {
     const args = postcss.list.space(part);
     const key = Number.isFinite(milliseconds(args[0])) ? "all" : args.shift();
+    const relative = args[0]?.match(/^calc\(var\(--blyrics-duration\)\s*\/\s*([\d.]+)\)$/);
+    if (relative && Number(relative[1]) > 0 && ["opacity", "filter"].includes(key)) {
+      const delay = args.find((a) => Number.isFinite(milliseconds(a))) || "0s";
+      const timing = args.slice(1).filter((a) => a !== delay);
+      if (
+        timing.length > 1 ||
+        (timing.length && !/^(?:linear|ease(?:-in|-out|-in-out)?|cubic-bezier\([^)]+\))$/.test(timing[0]))
+      )
+        throw new Error("Review timing " + part);
+      times.set(key, {
+        step: "duration " + 1 / Number(relative[1]) + " " + delay,
+        easing: timing[0] || "ease",
+      });
+      continue;
+    }
     const [first, second = "0s"] = args.filter((a) => Number.isFinite(milliseconds(a)));
     const duration = milliseconds(first),
       delay = milliseconds(second);
@@ -57,20 +72,20 @@ export function transition(d, value, put) {
       put("line enter-easing", easing);
       put("line exit-easing", easing);
     } else if (["all", "filter", "opacity"].includes(key) && duration > 0) {
-      times.set(key, { duration, delay, easing });
+      times.set(key, { step: duration + delay + "ms", easing: heldCurve(duration, delay, easing) });
     } else unmapped.push(part);
   }
-  if (unmapped.length) throw new Error("Review transition timing for " + unmapped.join(", "));
-  if (!times.size) return;
-  if (new Set([...times.values()].map((v) => JSON.stringify(v))).size > 1)
-    throw new Error("Choose a shared opacity and filter timing");
-  const { duration, delay, easing } = times.values().next().value;
+
   for (const side of ["before", "after"]) {
     const range = d.range[side];
     if (!range || range[1] === 0) continue;
     if (range[1] !== Infinity || range[0] > 1)
       throw new Error("Timing for individual neighbours needs review");
-    put("line focus " + side + " step", duration + delay + "ms");
-    put("line focus " + side + " easing", heldCurve(duration, delay, easing));
+    for (const [effect, { step, easing }] of times) {
+      const path = "line focus " + side + " " + (effect === "all" ? "" : effect + "-");
+      put(path + "step", step);
+      put(path + "easing", easing);
+    }
   }
+  if (unmapped.length) throw new Error("Review transition timing for " + unmapped.join(", "));
 }

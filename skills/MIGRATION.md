@@ -17,8 +17,14 @@ Use this workflow for CSS and RICS written for Better Lyrics 3.0.2.2. The render
 | `--blyrics-font-family`, line height, size, weight, padding | `line` typography and `gap` |
 | Inactive, active, hover and RTL styles | `line`, `line:active`, `line:hover`, `line:rtl` |
 | Opacity and filters on adjacent lines | `line { focus { before { … } after { … } } }` with the active value first |
+| `[data-agent="v2"]` color and alignment | `singer(v2)` with `color`, `active-color`, `glow-color` and `align` |
+| Minimum and maximum page widths in pixels | `responsive(2rem, 900px 3rem, <=480px 1.5rem)` |
+| Word state opacity, stacked shadows and long-word glow | `word` opacity fields, `text-shadow` and `glow { long-color: …; long-threshold: …; }` |
+| Separate opacity and filter transitions | `opacity-step`, `filter-step` and their easings inside focus sides |
+| Icon and message pseudo-elements on an empty line | `panel` message and icon typography |
 | Sync, playback and fullscreen selectors | `when richsync`, `when paused`, `when fullscreen` and intersections |
 | Scroll, swipe, glow and wobble controls | `scroll`, `word { highlight { … } glow { … } }` and `word` |
+| Musical note pseudo-elements and SVG progress rings | Native instrumental text or `icon: ring` plus supported pulse and wave timing. Check custom paths and shadows. |
 | Translations, romanization, instrumentals and credits | `translation`, `romanization`, `instrumental`, `credits` |
 | Animations on a line, word group, timed word span or letter | `line`, `word`, `syllable` or `letter` animation binding |
 
@@ -34,11 +40,11 @@ A release `.blyrics--word` represents one timed part. For example, `.blyrics--wo
 }
 ```
 
-The renderer samples clips on the playback clock. The converter moves easing onto keyframe stops and translates common duration formulas into `animation-timeline`. Delayed focus transitions use a sampled easing curve. The release letter wave becomes regular keyframes and a highlight-based timeline unless disabled or replaced by a custom letter animation.
+The renderer samples clips on the playback clock. The converter moves easing onto keyframe stops and translates common duration formulas into `animation-timeline`. Fixed delays use a sampled easing curve. A transition lasting half a line after a 400 ms delay becomes `duration 0.5 400ms` on a focus step. A distance list with more than two stops keeps its per-line spacing. The release letter wave becomes regular keyframes and a highlight-based timeline unless disabled or replaced by a custom letter animation.
 
 ### Resolve the review list
 
-- **Scope**. Keep page selectors outside the block. Use a supported state or a focus list for lyric styling. Decide how to simplify vocalist rules, arbitrary media queries and pseudo-elements. A global override could affect every singer.
+- **Scope**. Keep page selectors outside the block. Use a supported state or a focus list for lyric styling. Review singer-specific animations, compound media queries and decorative pseudo-elements. A global override could affect every singer.
 - **Variable or setting**. Check the selected preset, missing defaults, conditional declarations and cycles. Supply a literal value or an expression supported by the renderer. Recheck values after changing presets.
 - **Font**. Keep a fallback family. The CLI preserves URLs and never downloads fonts. Check the extension's allowed sources before depending on an external face.
 - **Declaration, animation or keyframe**. Review both the binding and any reported stop. An unsupported stop prevents the converter from binding a partial animation. Replace 3D motion, infinite loops and CSS-specific effects with supported channels where appropriate.

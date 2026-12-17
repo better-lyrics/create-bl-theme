@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { compileWithDetails } from "rics";
 import { migrateSource } from "../bin/migrate.js";
 
 // Run with the extension's tsx and tsconfig so this uses the shipped compiler,
@@ -16,6 +17,10 @@ function compatible(version: string) {
   return true;
 }
 async function main() {
+  const capture = process.argv.includes("--fixtures")
+    ? path.resolve(process.argv[process.argv.indexOf("--fixtures") + 1])
+    : null;
+  if (capture) fs.mkdirSync(capture, { recursive: true });
   const registry = path.resolve(process.argv[2]);
   const load = (file: string) => import(pathToFileURL(path.resolve(file)).href);
   const { compileTheme } = await load("src/core/lyricsTheme/compile.ts");
@@ -47,6 +52,15 @@ async function main() {
         )
       ) {
         throw new Error("Generated block has no typed renderer rules");
+      }
+      if (capture) {
+        if (!/^[\w-]+$/.test(theme.id)) throw new Error("Invalid theme ID");
+        const base = path.join(capture, theme.id);
+        const releaseStyle = compileWithDetails(source, { timeout: 3000, maxIterations: 10000 });
+        if (releaseStyle.errors.some((e) => e.message.includes("timeout")))
+          throw new Error("Release compilation timeout");
+        fs.writeFileSync(base + ".css", releaseStyle.errors.length ? source : releaseStyle.css);
+        fs.writeFileSync(base + ".json", JSON.stringify({ rules: result.rules }));
       }
       results.push({ id: theme.id, version: build.version, file, rules: typed.rules.length, flags });
       if (!process.argv.includes("--json")) {

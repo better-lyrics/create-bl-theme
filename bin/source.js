@@ -77,7 +77,9 @@ function ricsTree(source, report) {
 }
 
 export function readSource(source, rics, report, note = () => {}) {
-  const root = rics ? ricsTree(source, report) : postcss.parse(source);
+  const preprocess =
+    rics || /(?:^|\n)\s*(?:\$[\w-]+\s*:|@(?:if|for|each|mixin|include|function)\b)/.test(source);
+  const root = preprocess ? ricsTree(source, report) : postcss.parse(source);
   const comments = new Set();
   root.walkComments((c) => comments.add(c.text.trim()));
   const entries = [];
@@ -111,7 +113,7 @@ export function readSource(source, rics, report, note = () => {}) {
     for (let p = rule.parent; p && p.type !== "root"; p = p.parent) {
       if (p.type === "atrule") {
         if (p.name.endsWith("keyframes")) return;
-        condition = "@" + p.name + " " + p.params;
+        condition = "@" + p.name + " " + p.params + (condition ? " and " + condition : "");
       } else if (p.type === "rule") {
         if (p.selectors.length * selectors.length > 4096 || selectors.some((s) => s.length > 16384))
           throw new Error("Too many nested selectors");
@@ -195,6 +197,11 @@ export function resolve(value, vars, stack = [], budget = { left: 131072 }) {
       n.nodes = [n.nodes[0]];
       return false;
     }
+    if (!raw && name === "--blyrics-lyric-inactive-color")
+      raw =
+        "color(from var(--blyrics-text-color, white) display-p3 r g b / var(--blyrics-inactive-opacity, 0.3))";
+    if (!raw && name === "--blyrics-lyric-active-color")
+      raw = "var(--blyrics-text-color, color(display-p3 1 1 1 / var(--blyrics-active-opacity, 1)))";
     if (!raw && fallback.length) raw = fallback.join(",").trim();
     if (!raw && name === "--blyrics-lyric-scroll-timing-function") raw = "cubic-bezier(0.86, 0, 0.2, 1)";
     if (!raw && name === "--noto-sans-universal") raw = "sans-serif";

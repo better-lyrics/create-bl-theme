@@ -42,7 +42,7 @@ test("converts asymmetric neighbour effects and scoped resets", () => {
   assert.match(block, /opacity: 1 .8 .4;/);
   assert.match(block, /blur: 0 2px;/);
   assert.match(block, /brightness: 1 0.75;/);
-  assert.match(block, /step: 850ms;\s+easing: linear\(/);
+  assert.match(block, /filter-step: 850ms;\s+filter-easing: linear\(/);
   assert.match(block, /when fullscreen [\s\S]+after \{\s+opacity: 1;/);
 });
 
@@ -162,4 +162,122 @@ test("flags unsupported active and RTL overrides without widening them", () => {
     [1, 2, 3],
   );
   assert.doesNotMatch(block, /3em|1\.5\)|blue/);
+});
+
+test("keeps singer palettes and responsive sizes local to their targets", () => {
+  const { block, flags } = css(`
+  :root{--blyrics-font-size:2rem;--primary:#ddd;--blyrics-lyric-active-color:var(--primary)}
+  .blyrics--line[data-agent="v2"]{--blyrics-lyric-active-color:#acf;text-align:right}
+  @media (min-width: 960px){:root{--blyrics-font-size:3rem}}
+  @media (max-width: 600px){.blyrics--line{font-size:1.5rem}}
+  .blyrics-pip-shell .blyrics-container{--blyrics-target-scroll-pos-ratio:0.25}
+  `);
+  assert.deepEqual(flags, []);
+  assert.match(block, /singer\(v2\) \{[^}]*active-color: #acf;[^}]*align: right;/);
+  assert.match(block, /color: #ddd/);
+  assert.match(block, /responsive\(2rem, 960px 3rem, <=600px 1.5rem\)/);
+  assert.match(block, /pip-target: 0.25/);
+});
+
+test("maps secondary edges without resetting the other sides", () => {
+  const { block, flags } = css(`
+ .blyrics--translated{margin: 1px 3px 4px;margin-top:.3em;padding-inline:4px 6px}
+ .blyrics--romanized{border-radius:12px;padding:0}
+ .blyrics-credits{letter-spacing:1px;font-weight:500}
+ .blyrics-container.blyrics-user-scrolling .blyrics--line{filter:blur(2px)}
+ `);
+  assert.deepEqual(flags, []);
+  assert.match(block, /margin: .3em 3px 4px 3px/);
+  assert.match(block, /padding: 0 6px 0 4px/);
+  assert.match(block, /border-radius: 12px/);
+  assert.match(block, /browsing-blur: 2px/);
+  assert.match(block, /credits \{[^}]*font-weight: 500/);
+});
+
+test("reports a complex transform while retaining independent filter and opacity steps", () => {
+  const { block, flags } = css(
+    ".blyrics--line {transition: filter calc(var(--blyrics-duration) / 2) .4s, opacity 300ms, transform 100ms 50ms;}",
+  );
+  assert.equal(flags.length, 1);
+  assert.match(flags[0].message, /transform/);
+  assert.match(block, /filter-step: duration 0.5 .4s/);
+  assert.match(block, /opacity-step: 300ms/);
+});
+
+test("converts a three-state karaoke reveal", () => {
+  const { block, flags } = css(`
+ .blyrics--word[data-word-state="upcoming"]{opacity:0}
+ .blyrics--word[data-word-state="active"]{opacity:1}
+ .blyrics--word[data-word-state="past"]{opacity:.6}
+ `);
+  assert.deepEqual(flags, []);
+  assert.match(block, /upcoming-opacity: 0;/);
+  assert.match(block, /active-opacity: 1;/);
+  assert.match(block, /past-opacity: .6;/);
+});
+
+test("does not flatten unsupported singer or media styles", () => {
+  const { flags, block } = css(`.blyrics--line[data-agent="v3"]{font-size:15rem}
+ @media (orientation: landscape){.blyrics--line{font-size:8rem}}`);
+  assert.deepEqual(
+    flags.map((f) => f.line),
+    [1, 2],
+  );
+  assert.doesNotMatch(block, /15rem|8rem/);
+});
+
+test("preserves responsive variables through panel inheritance", () => {
+  const { block } = css(
+    ":root{--blyrics-font-size:4rem}@media(max-width:800px){:root{--blyrics-font-size:2rem}}.blyrics-container{font-size:var(--blyrics-font-size)}",
+  );
+  assert.match(block, /responsive\(4rem, <=800px 2rem\)/);
+});
+
+test("styles the empty state without changing normal lyrics", () => {
+  const { block, flags } = css(`
+    .blyrics-container[data-no-lyrics="true"] .blyrics--line::before {content:"♫";font-size:7rem; margin-bottom: .5rem}
+    .blyrics-container[data-no-lyrics="true"] .blyrics--line::after {content:"Unavailable";font-weight:600;color:#ddd}
+    .blyrics-container[data-no-lyrics="true"] .blyrics--line {display:flex;align-items:center}
+  `);
+  assert.deepEqual(flags, []);
+  assert.match(block, /icon-size: 7rem/);
+  assert.match(block, /message-weight: 600/);
+  assert.match(block, /message-color: #ddd/);
+  assert.match(block, /message-align: center/);
+  assert.doesNotMatch(block, /font-size: 7rem/);
+});
+
+test("separates the scrollable content padding from each line's own insets", () => {
+  const { block, flags } = css(
+    ".blyrics-container{padding:10px 12px!important}.blyrics-container>div{padding:16px 0!important}",
+  );
+  assert.deepEqual(flags, []);
+  assert.match(block, /content-bottom: 10px/);
+  assert.match(block, /content-left: 12px/);
+  assert.match(block, /inset: 0;/);
+  assert.match(block, /gap: 16px/);
+});
+
+test("uses RICS presets in release files ending in .css", () => {
+  const { block, flags } = css("$size: 2.5rem;\n:root {--blyrics-font-size:$size;}");
+  assert.deepEqual(flags, []);
+  assert.match(block, /font-size: 2.5rem/);
+});
+
+test("migrates a note replacement and reports the custom pulse styling", () => {
+  const { block, flags } = css(
+    ' .blyrics--instrumental-icon {display:none} .blyrics--instrumental.blyrics--line::after {content:"♫";font-size:1.2em} .blyrics--active.blyrics--instrumental.blyrics--line::after{animation:note-pulse 1.5s ease-in-out infinite} @keyframes note-pulse{50%{transform:scale(105%);text-shadow:0 0 8px white}}',
+  );
+  assert.match(block, /icon: "♫"/);
+  assert.match(block, /pulse-scale: 1.05/);
+  assert.equal(flags.length, 1);
+  assert.match(flags[0].message, /shadow/);
+});
+
+test("binds SVG ring timing in its nested section", () => {
+  const { block } = css(
+    '.blyrics--instrumental{--ind:56px;--wave-ms:900ms;--flat-d:path("M0 1");--ring-color:#abc}.blyrics--instrumental .blyrics--instrumental-icon{width:var(--ind)}',
+  );
+  assert.match(block, /icon: ring/);
+  assert.match(block, /ring \{\s+wave-duration: 900ms/);
 });
