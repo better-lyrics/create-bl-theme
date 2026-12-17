@@ -366,6 +366,15 @@ export function declaration(d, value, put, focus, out) {
     /^scale\([\d.]+\)$/.test(value)
   )
     return put(target + " scale", value.slice(6, -1));
+  if (
+    target === "line" &&
+    !d.partial &&
+    /^margin-(inline|block)$/.test(prop) &&
+    postcss.list.space(value).length === 1 &&
+    /^-?(?:0|[.\d]+(?:px|em|rem))$/.test(value) &&
+    (prop === "margin-inline" || !value.startsWith("-"))
+  )
+    return put("line " + prop, value);
   if (target === "line" && !d.partial && prop === "padding-inline" && postcss.list.space(value).length === 1)
     return put("line inset", value);
   if (target === "panel" && /^padding(?:-(?:inline|block|top|bottom|left|right))?$/.test(prop)) {

@@ -290,3 +290,16 @@ test("apostrophes in RICS comments cannot hide an existing block from --write", 
   assert.equal(result.flags[0].line, 2);
   assert.equal(result.flags[0].code, "existing");
 });
+
+test("maps layered gradients in source order and keeps unsupported gradient directions visible", () => {
+  const { block, flags } = css(`
+ .blyrics-container { background: radial-gradient(ellipse at 30% 45%, #fff, transparent 80%),linear-gradient(90deg,black,transparent); }
+ .blyrics--line { margin-block: 4px; margin-inline:-8px; }
+ .blyrics-container > .blyrics--line.blyrics--active::before {background: linear-gradient(to bottom, #fff, black); opacity:.6}
+ `);
+  assert.deepEqual(flags, []);
+  assert.match(block, /backdrop: radial-gradient/);
+  assert.match(block, /backdrop-opacity: .6;/);
+  assert.match(block, /margin-inline: -8px;/);
+  assert.equal(css(".blyrics-container{background:linear-gradient(12deg,black,white)}").flags.length, 1);
+});

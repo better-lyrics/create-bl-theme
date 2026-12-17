@@ -1,3 +1,4 @@
+import { layers } from "./layers.js";
 import { instrumental } from "./instrumental.js";
 import { animation, wave } from "./animations.js";
 import { declaration, isHostVar, normalize, settings, variable } from "./fields.js";
@@ -286,6 +287,7 @@ function convert(model, state, issue, define, note) {
     sizes = new Map();
   const consumed = wordStates(entries, vars, put, issue);
   for (const entry of instrumental(entries, model.frames, vars, put, issue, note)) consumed.add(entry);
+  for (const entry of layers(entries, vars, put, issue, note)) consumed.add(entry);
   const syncDefined = new Set();
   for (const entry of model.entries)
     if (

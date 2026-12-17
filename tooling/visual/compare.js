@@ -29,13 +29,11 @@ const lines = [
     startTimeMs,
     durationMs: 4000,
     agent: i % 2 ? "v2" : "v1",
-    parts: words
-      .split(" ")
-      .map((w, j, a) => ({
-        words: w + (j === a.length - 1 ? "" : " "),
-        startTimeMs: startTimeMs + Math.round((j * 4000) / a.length),
-        durationMs: Math.round(4000 / a.length),
-      })),
+    parts: words.split(" ").map((w, j, a) => ({
+      words: w + (j === a.length - 1 ? "" : " "),
+      startTimeMs: startTimeMs + Math.round((j * 4000) / a.length),
+      durationMs: Math.round(4000 / a.length),
+    })),
     ...(i === 3
       ? { translation: { text: "By the platform", language: "en" }, romanization: "A new morning" }
       : {}),
@@ -170,6 +168,12 @@ try {
     const id = file.slice(0, -4);
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(id)) continue;
     const base = path.join(folder, id);
+    if (
+      reference !== folder &&
+      !fs.readFileSync(base + ".css").equals(fs.readFileSync(path.join(reference, file)))
+    ) {
+      throw new Error("Reference CSS differs for " + id + ". Recapture the release frames.");
+    }
     results[id] = [];
     for (const t of times) {
       const oldFile = path.join(reference, id + "-" + t + "-old.png"),
