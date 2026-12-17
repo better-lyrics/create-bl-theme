@@ -1,42 +1,61 @@
-import { test } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
-import { compileWithDetails } from "rics";
-import { translateAnimations } from "../bin/animations.js";
+import { migrateSource } from "../bin/migrate.js";
+const frames =
+  "@keyframes lift { from {transform:translate(0, 1px)} 40% {opacity:80%;font-weight:600;animation-timing-function:ease-out} to {transform:scale(1.1)} }";
+const convert = (css) => migrateSource(frames + "\n" + css, { rics: false });
 
-const keys = "@keyframes lift { 40% { transform: translateY(-0.1em); opacity: .7; } }";
-test("retains CSS and adds a single idempotent binding that compiles in RICS",()=>{
- const source = keys + ".blyrics--word { animation: 400ms linear lift; }";
- const out = translateAnimations(source,[],[]);
- assert.ok(out.startsWith(source));
- assert.ok(out.includes("--blyrics-syllable-animation: lift 400ms;"));
- assert.equal(translateAnimations(out,[],[]),out);
- assert.deepEqual(compileWithDetails(out).errors,[]);
-});
-test("flags ambiguous, scoped and unsupported animation CSS without rewriting",()=>{
- for (const source of [keys+".blyrics--letter:hover {animation: lift 2s}", keys+".blyrics--word { animation: lift 1s infinite; }",keys.replace("translateY","rotate")+".blyrics--line {animation-name: lift}",keys+".blyrics--word {animation-name: lift;animation-duration:1s;}"]){
- const flags=[];
- assert.equal(translateAnimations(source,[],flags),source);
- assert.ok(flags.length);
- }
+test("preserves the source and gives a colliding release wave a separate clip", () => {
+  const { flags, block } = convert(".blyrics--word { animation: lift .4s 50ms linear 2 alternate both; }");
+  assert.deepEqual(flags, []);
+  assert.match(block, /@keyframes lift-2/);
+  assert.match(block, /syllable \{\s+animation: lift .4s 50ms 2 alternate;/);
+  assert.match(block, /translateX\(0\) translateY\(1px\)/);
+  assert.match(block, /opacity: 0.8; font-weight: 600; easing: ease-out/);
+  assert.match(block, /animation: lift-2, swell when\(syllable.duration > 1500\)/);
 });
 
-test("migrating the same file twice preserves the original and adds just one binding", async () => {
-  const {mkdtemp,writeFile,readFile,rm}=await import("node:fs/promises");
-  const {execFileSync}=await import("node:child_process");
-  const {tmpdir}=await import("node:os");
-  const {join}=await import("node:path");
-  const dir=await mkdtemp(join(tmpdir(),"bl-keyframes-"));
-  try {
-    const file=join(dir,"style.rics");
-    const source=keys+".blyrics-word-group {animation-name:lift}";
-    await writeFile(file,source);
-    const run=(...args)=>execFileSync(process.execPath,["bin/cli.js","migrate",dir,...args]);
-    run();
-    assert.equal(await readFile(file,"utf8"),source);
-    run("--write");
-    run("--write");
-    assert.equal((await readFile(file,"utf8")).split("--blyrics-word-animation: lift;").length,2);
-  } finally {
-    await rm(dir,{recursive:true,force:true});
-  }
+test("uses release letter wave settings without a renderer flag", () => {
+  const { block } = convert(
+    "/* blyrics-long-word-threshold = 1800; */ :root {--blyrics-letter-wave-duration: 1.2s; --blyrics-letter-wave-transform: translateY(-.08em)}",
+  );
+  assert.match(block, /translateY\(-.08em\)/);
+  assert.match(block, /max\(1200, highlight.duration/);
+  assert.match(block, /syllable.duration > 1800/);
+  assert.doesNotMatch(block, /letter-wave/);
+  assert.equal(convert("/* blyrics-letter-wave = false; */").block, "");
+});
+
+test("binds longhands on a playback clock and preserves explicit stop easing", () => {
+  const { block, flags } = convert(
+    '.blyrics-container[data-sync="richsync"] .blyrics--word:is([data-word-state="active"], [data-word-state="past"]) { animation-name:lift; animation-timing-function:ease-in; animation-duration:calc(var(--blyrics-duration, 0ms) + 300ms); animation-fill-mode:both }',
+  );
+  assert.deepEqual(flags, []);
+  assert.match(
+    block,
+    /when richsync \{\s+syllable \{\s+animation: lift-2;\s+animation-timeline: syllable.elapsed \/ \(syllable.duration \+ 300\);/,
+  );
+  assert.match(block, /easing: ease-in;/);
+  assert.match(block, /easing: ease-out;/);
+});
+
+test("distinguishes word groups and letters, including a minimum playback duration", () => {
+  const { block, flags } = convert(
+    ".blyrics-word-group {animation: lift max(175ms, calc(var(--blyrics-duration) * 1.25)) linear} .blyrics--letter {animation:lift .2s linear}",
+  );
+  assert.deepEqual(flags, []);
+  assert.match(block, /word.elapsed \/ max\(175, word.duration \* 1.25\)/);
+  assert.match(block, /letter \{\s+animation: lift .2s/);
+  assert.doesNotMatch(block, /swell/);
+});
+
+test("reports unsupported clips at both binding and offending stop", () => {
+  const { flags, block } = convert(
+    "@keyframes spin {\n to {transform:rotate(90deg)}\n}\n.blyrics--line{animation:spin .5s}\n.blyrics--word{animation:lift 1s infinite}",
+  );
+  assert.deepEqual(
+    flags.map((f) => f.line),
+    [3, 5, 6],
+  );
+  assert.doesNotMatch(block, /spin/);
 });

@@ -49,34 +49,26 @@ The validator checks:
 - Image integrity (detects corrupted files)
 - Image dimensions (recommends 1280x720, but other sizes work fine)
 
-### Migrate a theme to the new animation engine
+### Migrate a current store theme
 
-Better Lyrics is about to rewrite its lyric animation engine: class toggles become the Web Animations API, and the lyric DOM moves to normal inline text flow. Themes that reach into the current engine's internals will need a few updates. This command does the mechanical ones for you and flags the rest.
+Preview a Better Lyrics 3.0.2.2 theme, then apply the conversion when you are ready.
 
 ```bash
-# Preview what would change (does not modify anything)
-create-bl-theme migrate
-
-# Apply the automatic fixes in place
-create-bl-theme migrate --write
-
-# Target a specific theme directory or a single file
-create-bl-theme migrate ./my-theme --write
-create-bl-theme migrate ./my-theme/style.rics --write
+npx create-bl-theme migrate ./theme
+npx create-bl-theme migrate ./theme --write
 ```
 
-It resolves `style.rics` (or `style.css`) in a directory, or takes a file path directly. It:
+The command looks for `style.rics` first, then `style.css`. You can also pass a file directly. Preview prints the proposed `@lyrics` block and a review list with original file names and line numbers. The CLI does this locally without fetching theme fonts or running a browser.
 
-- Auto-fixes the unambiguous changes: the renamed line-synced class and the dead `--blyrics-anim-delay` variable.
-- Flags the parts that need a human decision: word-level active state (now engine-driven), removed line-break hooks, and selectors that assumed the old flat word DOM.
-- Preserves original CSS and adds renderer bindings for simple top-level animations. Scoped selectors, competing animation rules and unsupported properties stay in the review list.
-- Rechecks that your `.rics` still compiles after writing.
+With `--write`, the CLI appends the block to the same file. It keeps the original source and leaves existing `@lyrics` blocks untouched. Parse errors stop the write. Review items still allow a partial migration, so check the list before publishing.
 
-Most themes need nothing: every color, font, and layout variable is preserved. See the [styling reference](https://github.com/better-lyrics/better-lyrics/blob/master/STYLING.md) for the full selector and variable catalogue.
+The converter resolves RICS and CSS variables, maps typography, colors, spacing, focus, scrolling and effects, and binds supported keyframes to playback time. For example, an animation on `.blyrics--word` targets a timed `syllable`, while `.blyrics-word-group` targets the whole `word`. Rules for sync, pause and fullscreen become conditional blocks.
+
+The generated values capture the current preset. Edit them in `@lyrics` after conversion. Use `validate` for package and host checks and the Better Lyrics editor for Rust diagnostics. See the [migration guide](skills/MIGRATION.md) for mappings and [registry results](REGISTRY.md) for the tested store builds.
 
 ### Install the theme skill for your AI assistant
 
-If you build themes with an AI coding assistant, install a Better Lyrics skill so it knows the selectors, CSS variables, DOM structure, and how to migrate old themes.
+If you build themes with an AI coding assistant, install a Better Lyrics skill for renderer syntax and migration instructions.
 
 ```bash
 create-bl-theme skill
@@ -137,30 +129,17 @@ my-theme/
 
 ## RICS
 
-Themes use [RICS](https://github.com/better-lyrics/rics) - a lightweight CSS preprocessor with full CSS parity. RICS adds variables, nesting, and mixins while staying close to standard CSS.
+Use [RICS](https://github.com/better-lyrics/rics) or CSS to style the page. The Better Lyrics compiler reads `@lyrics` and passes typed rules to the Rust renderer.
 
-**Any valid CSS is also valid RICS**, so you can write plain CSS if you prefer.
+```css
+ytmusic-player-bar { background: #12121a; }
 
-```scss
-$accent: #ff6b6b;
-
-.lyrics-container {
-  background: rgba(0, 0, 0, 0.8);
-
-  .lyrics-line {
-    color: $accent;
-
-    &.active {
-      font-weight: bold;
-    }
-  }
+@lyrics {
+  line { font-size: 3rem; color: #a5a6b0; }
+  line:active { color: #ff6b6b; }
+  when fullscreen { line { font-size: 4rem; } }
 }
 ```
-
-- **Playground:** https://rics.boidu.dev
-- **RICS Docs:** https://github.com/better-lyrics/rics
-
-> **Note:** Both `.rics` and `.css` files are supported. The validator prefers `.rics` if both exist.
 
 ### Theme Description Options
 
@@ -179,7 +158,7 @@ Better Lyrics supports **GitHub Flavored Markdown (GFM)** in DESCRIPTION.md, so 
 
 ## Theme Development
 
-1. **Edit `style.rics`** - Add your custom styles using RICS or plain CSS. Use browser DevTools to inspect Better Lyrics elements and find the right selectors.
+1. **Edit `style.rics`** - Put renderer rules inside `@lyrics` and page styling outside it.
 
 2. **Add screenshots** - Place at least one preview image in `images/`. Recommended size: 1280x720 (16:9 aspect ratio).
 
@@ -210,18 +189,3 @@ Use `create-bl-theme publish` to check your publishing status.
 ## License
 
 MIT
-
-### Playback keyframes
-
-Use the same top-level `@keyframes` in CSS or RICS. For a theme that animates individual timed spans, migration keeps `.blyrics--word { animation: lift 400ms linear; }` for older players and adds the binding below.
-
-```css
-@keyframes lift {
-  35% { transform: translateY(-0.1em); opacity: 0.9; }
-}
-.blyrics-container {
-  --blyrics-syllable-animation: lift 400ms;
-}
-```
-
-The other supported targets are `--blyrics-line-animation`, `--blyrics-word-animation` (the entire word group) and `--blyrics-letter-animation`. Without a duration a clip follows its lyric's duration. The renderer samples these bindings from playback time. Easing defaults to linear. Set `animation-timing-function` on individual stops for other curves. Review the result on a player with keyframe support before publishing.
