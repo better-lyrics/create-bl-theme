@@ -4,7 +4,7 @@ import fs from "node:fs";
 // CLI's file, line or review status. Use the same ordered groups for both runs.
 function feature({ code, message }) {
   if (code === "font") return "External font sources";
-  if (/no-lyrics/.test(message)) return "Empty panel and message";
+  if (/no-lyrics/.test(message.replace(/:not\(\[data-no-lyrics[^)]*\)/g, ""))) return "Empty panel and message";
   if (/instrumental|wave-rect|on .*svg/i.test(message)) return "Instrumentals and SVG";
   if (/data-agent|singer/i.test(message)) return "Singer selectors";
   if (/media |@container|pip-shell|fullscreen|karaoke |layout=/.test(message))
@@ -98,3 +98,29 @@ console.log(
     after.length +
     " themes.",
 );
+
+console.log("\n<details>\n<summary>Review locations by build and feature</summary>\n");
+console.log(
+  "Line numbers refer to the release file linked above. Multiple warnings can point to one line.\n",
+);
+console.log("| Build | Feature | Items | Source lines |");
+console.log("| --- | --- | ---: | --- |");
+for (const { id, flags } of after) {
+  const buckets = new Map();
+  for (const flag of flags) {
+    const key = feature(flag);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(flag.line);
+  }
+  for (const [key, lines] of buckets) {
+    const runs = [];
+    for (const line of [...new Set(lines)].sort((a, b) => a - b)) {
+      const last = runs.at(-1);
+      if (last && line === last[1] + 1) last[1] = line;
+      else runs.push([line, line]);
+    }
+    const ranges = runs.map(([a, b]) => (a === b ? a : a + "–" + b));
+    console.log("| " + [id, key, lines.length, ranges.join(", ")].join(" | ") + " |");
+  }
+}
+console.log("\n</details>");

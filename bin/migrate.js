@@ -1,3 +1,4 @@
+import postcss from "postcss";
 import { browsing } from "./browsing.js";
 import { stagePlates, pastExits } from "./plates.js";
 import { layers } from "./layers.js";
@@ -348,6 +349,52 @@ function convert(model, state, issue, define, note) {
     )
       syncDefined.add(entry.prop);
   browsing(entries, vars, put, consumed, issue, note, syncDefined);
+  const empty = entries.filter(
+    (d) =>
+      !d.condition &&
+      /^(?:ytmusic-player-page\[player-fullscreened\] )?\.blyrics-container\[data-no-lyrics=["']true["']\] \.blyrics--line$/.test(
+        d.selector,
+      ),
+  );
+  const fades = empty.filter((d) => d.prop === "animation");
+  if (fades.length) {
+    const winner = fades.at(-1);
+    clips.set("empty", new Map([["animation", winner]]));
+    for (const d of fades) consumed.add(d);
+    const rule = postcss.list
+      .space(winner.value)
+      .map((name) => model.frames.get(name))
+      .find(Boolean);
+    if (
+      rule?.nodes.some(
+        (stop) =>
+          /^(?:from|0%)$/.test(stop.selector) &&
+          stop.nodes.some((n) => n.prop === "opacity" && n.value === "0"),
+      )
+    ) {
+      for (const d of empty) if (d.prop === "opacity" && d.value === "0" && !d.important) consumed.add(d);
+    }
+  }
+  if (
+    entries.some(
+      (d) =>
+        !d.condition &&
+        d.prop === "content" &&
+        /^("[^"]*"|'[^']*')$/.test(d.value) &&
+        /^\.blyrics-container\[data-no-lyrics=["']true["']\] \.blyrics--line::after$/.test(d.selector),
+    )
+  ) {
+    for (const d of entries)
+      if (
+        !d.condition &&
+        d.prop === "display" &&
+        d.value === "none" &&
+        /^\.blyrics-container\[data-no-lyrics=["']true["']\] \.blyrics-line-main$/.test(d.selector)
+      ) {
+        note(d.line, "The replacement empty message hides the host text.");
+        consumed.add(d);
+      }
+  }
   const reveal = entries.filter(
     (d) =>
       !d.condition &&
@@ -372,6 +419,28 @@ function convert(model, state, issue, define, note) {
       put("panel decoration-duration", m[2]);
       put("panel decoration-easing", m[3]);
       put("panel decoration-from", transform);
+      const pair = (prop, value) => {
+        const found = ["romanized", "translated"].map((name) =>
+          entries.findLast(
+            (d) => !d.condition && d.prop === prop && d.selector === ".blyrics--line>.blyrics--" + name,
+          ),
+        );
+        if (!found.every((d) => d?.value === value)) return false;
+        for (const d of found) consumed.add(d);
+        return true;
+      };
+      if (pair("transform-origin", "top")) put("panel decoration-origin", "top");
+      const height = frame.nodes
+        .find((n) => n.selector === "to")
+        ?.nodes.find((n) => n.prop === "max-height")?.value;
+      if (
+        start.nodes.some((n) => n.prop === "max-height" && n.value === "0") &&
+        /^\d+(?:\.\d+)?px$/.test(height) &&
+        parseFloat(height) > 0 &&
+        parseFloat(height) <= 10000 &&
+        pair("overflow", "hidden")
+      )
+        put("panel decoration-reveal", height);
       for (const d of reveal) consumed.add(d);
       for (const d of entries)
         if (
@@ -386,7 +455,7 @@ function convert(model, state, issue, define, note) {
       issue(
         reveal[0].line,
         "keyframe",
-        "Secondary reveal keeps transform, opacity and timing. Check clipping, margins and animated height.",
+        "Secondary reveal reserves its final layout. Review margins, padding and animated height.",
       );
     }
   }
@@ -407,6 +476,16 @@ function convert(model, state, issue, define, note) {
   for (const d of entries) {
     const { prop, target, selector, line } = d;
     if (consumed.has(d)) continue;
+    if (
+      !d.condition &&
+      selector === ".blyrics--line.blyrics--active.blyrics--animating" &&
+      prop === "transition-delay" &&
+      /^(0|0s|0ms)$/.test(d.value) &&
+      !entries.some((x) => x.prop === "transition-delay" && !/^(0|0ms|0s)$/.test(x.value))
+    ) {
+      note(line, "The active line has no extra transition delay.");
+      continue;
+    }
     if (
       !d.condition &&
       selector === ".blyrics-pip-lyrics .blyrics--romanized" &&

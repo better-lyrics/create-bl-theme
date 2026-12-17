@@ -393,9 +393,47 @@ test("preserves the release scroll fallback when an authored duration is absent"
 test("keeps the two secondary row entries together and reports animated box metrics", () => {
   const { block, flags } = css(`
  @keyframes reveal {from {opacity:0; transform:translateY(-6px) scaleY(0.98); max-height:0} to {max-height:500px}}
- .blyrics--line>.blyrics--romanized,.blyrics--line>.blyrics--translated{animation: reveal 0.5s ease-out backwards}
+ .blyrics--line>.blyrics--romanized,.blyrics--line>.blyrics--translated{animation: reveal 0.5s ease-out backwards; transform-origin: top; overflow: hidden}
  .blyrics--translated{animation-delay:0.15s}`);
+  assert.match(block, /decoration-origin: top;/);
+  assert.match(block, /decoration-reveal: 500px;/);
   assert.match(block, /decoration-from: translateY\(-6px\) scaleY\(0.98\);/);
   assert.match(block, /translation-delay: 0.15s;/);
   assert.ok(flags.some((f) => f.message.includes("animated height")));
+});
+
+test("maps empty messages with separate fullscreen hold and exit", () => {
+  const { block, flags } = css(`
+  .blyrics-container[data-no-lyrics="true"] .blyrics--line { animation: appear 250ms ease-out forwards; opacity: 0 }
+  ytmusic-player-page[player-fullscreened] .blyrics-container[data-no-lyrics="true"] .blyrics--line { animation: leave 2s ease forwards }
+  @keyframes appear {from {opacity:0} to {opacity:1}}
+  @keyframes leave {0% {opacity:0} 20%,70% {opacity:1} 100% {opacity:0; visibility:hidden}}
+  `);
+  assert.deepEqual(flags, []);
+  assert.match(block, /empty \{\s+animation: [\w-]+ 250ms;/);
+  assert.match(block, /when fullscreen \{\s+empty \{\s+animation: [\w-]+ 2s;/);
+});
+
+test("separates the pre-onset style from browsing opacity and blur clocks", () => {
+  const { block, flags } = css(`
+ .blyrics-container .blyrics--line.blyrics--pre-animating { filter:none; opacity:1; }
+ .blyrics-container.blyrics-user-scrolling .blyrics--line { filter:none; opacity:1; transition: filter 0.35s ease-in-out, opacity 0.2s ease; }`);
+  assert.deepEqual(flags, []);
+  assert.match(block, /lead-opacity: 1;/);
+  assert.match(block, /lead-blur: 0;/);
+  assert.match(block, /browsing-blur-duration: 0.35s;/);
+  assert.match(block, /browsing-duration: 0.2s;/);
+});
+
+test("recognizes matching line palettes on both kinds of note without swallowing custom colors", () => {
+  const rule = `
+   .blyrics--instrumental-icon {display:none}
+   .blyrics--instrumental.blyrics--line::after,
+   .blyrics--line:has(.blyrics-bidi-run:empty) .blyrics-line-main::before { content:"♫";color:var(--blyrics-lyric-inactive-color) }`;
+  assert.deepEqual(css(rule).flags, []);
+  assert.ok(
+    css(rule.replace("var(--blyrics-lyric-inactive-color)", "blue")).flags.some((f) =>
+      f.message.includes("color"),
+    ),
+  );
 });

@@ -47,6 +47,8 @@ A release `.blyrics--word` represents one timed part. For example, `.blyrics--wo
 
 The renderer samples clips on the playback clock. The converter moves easing onto keyframe stops and translates common duration formulas into `animation-timeline`. Fixed delays use a sampled easing curve. A transition lasting half a line after a 400 ms delay becomes `duration 0.5 400ms` on a focus step. A distance list with more than two stops keeps its per-line spacing. The release letter wave becomes regular keyframes and a highlight-based timeline unless disabled or replaced by a custom letter animation.
 
+For an empty panel, the converter maps a fixed-duration fade with forwards fill to `empty { animation: …; }`. A fullscreen override can hold the message and then slide it out. Check the final opacity since the renderer holds that pose.
+
 ### Resolve the review list
 
 - **Scope**. Keep page selectors outside the block. Use a supported state or a focus list for lyric styling. Review singer-specific animations, compound media queries and decorative pseudo-elements. A global override could affect every singer.

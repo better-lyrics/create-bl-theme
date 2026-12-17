@@ -1,3 +1,4 @@
+import postcss from "postcss";
 import { resolve } from "./source.js";
 import { normalize } from "./fields.js";
 
@@ -32,13 +33,46 @@ export function browsing(entries, vars, put, consumed, issue, note, syncDefined)
       /^(?::hover|\.blyrics-user-scrolling) \.blyrics--line\.blyrics--animating:has\(\[data-word-state="active"\]\):not\(:hover\)$/.test(
         selector,
       );
-    if (!active && ![direct, rest, hover, others, scrolling].includes(selector)) continue;
+    const lead = selector === " .blyrics--line.blyrics--pre-animating";
+    if (!active && !lead && ![direct, rest, hover, others, scrolling].includes(selector)) continue;
     const over = selector === direct || selector === hover;
     const path = over ? "line:hover " : "line browsing-";
     for (const d of rules.values()) {
       const { prop, line } = d;
       try {
-        if (prop === "opacity" && (selector === hover || selector === others))
+        if (lead && prop === "opacity" && /^(?:0?(?:[.]\d+)?|1(?:[.]0+)?)$/.test(d.value)) {
+          put("line lead-opacity", d.value);
+        } else if (lead && prop === "filter" && /^(none|blur\([.\d]+(?:px|rem)\))$/.test(d.value)) {
+          put("line lead-blur", d.value === "none" ? "0" : d.value.slice(5, -1));
+        } else if (selector === scrolling && prop === "transition") {
+          const values = postcss.list
+            .comma(resolve(d.value, vars))
+            .map((part) =>
+              /^(filter|opacity|transform) ([.\d]+m?s) (ease(?:-in|-out|-in-out)?|linear|cubic-bezier\([^)]+\))$/.exec(
+                part,
+              ),
+            );
+          if (
+            !values.every(Boolean) ||
+            !["filter", "opacity"].every((key) => values.some((t) => t[1] === key))
+          )
+            continue;
+          if (values.some((t) => t[1] === "transform")) {
+            if (rules.has("transform") || entries.some((x) => x.browsing && x.prop === "transform")) {
+              issue(
+                line,
+                "declaration",
+                "Check the transform transition while browsing. Blur and opacity use separate clocks.",
+              );
+            } else note(line, "The scale stays on its line transition while browsing.");
+          }
+          for (const [, key, duration, ease] of values) {
+            if (key === "transform") continue;
+            const base = path + (key === "filter" ? "blur-" : "");
+            put(base + "duration", duration);
+            put(base + "easing", ease);
+          }
+        } else if (prop === "opacity" && (selector === hover || selector === others))
           put(path + "opacity", resolve(d.value, vars));
         else if (prop === "transition" && (selector === hover || selector === others)) {
           const t = /^opacity ([.\d]+m?s) (ease(?:-in|-out|-in-out)?|linear|cubic-bezier\([^)]+\))$/.exec(

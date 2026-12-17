@@ -16,6 +16,16 @@ export function instrumental(entries, frames, vars, put, issue, report) {
       const { selector, prop, value, line } = d;
       if (!selector.endsWith(note)) continue;
       if (
+        prop === "color" &&
+        ((selector === note && value === "var(--blyrics-lyric-inactive-color)") ||
+          (selector === ".blyrics--active.blyrics--animating" + note &&
+            value === "var(--blyrics-lyric-active-color)"))
+      ) {
+        consumed.add(d);
+        report(line, "The instrumental note already follows the line palette.");
+        continue;
+      }
+      if (
         selector === ".blyrics-container:is(:hover, .blyrics-user-scrolling) " + note &&
         prop === "animation-play-state" &&
         value === "paused"
@@ -177,6 +187,18 @@ function blankNotes(local, content, consumed, put) {
       (/^\.blyrics--active(?:\.blyrics--animating)?\.blyrics--line:has/.test(selector) &&
         selector.endsWith(blank + "::before"))
     ) {
+      if (
+        prop === "color" &&
+        [...consumed].some(
+          (c) =>
+            c.prop === "color" &&
+            c.value === value &&
+            c.selector === selector.replace(blank + "::before", note),
+        )
+      ) {
+        consumed.add(d);
+        continue;
+      }
       if (prop === "animation" && ![...consumed].some((c) => c.prop === "animation" && c.value === value))
         continue;
       if (!["animation", "animation-play-state"].includes(prop)) continue;

@@ -31,7 +31,7 @@ function transform(value) {
   return result.join(" ");
 }
 
-function keyframes(rule, vars, timing, issue) {
+function keyframes(rule, vars, timing, issue, target) {
   const stops = [];
   let valid = true;
   for (const stop of rule.nodes) {
@@ -54,6 +54,15 @@ function keyframes(rule, vars, timing, issue) {
       } catch {
         v = "";
       }
+      if (
+        target === "empty" &&
+        prop === "visibility" &&
+        v === "hidden" &&
+        !d.important &&
+        /^(?:to|100%)$/.test(stop.selector) &&
+        stop.nodes.some((node) => node.prop === "opacity" && node.value === "0")
+      )
+        continue;
       if (prop === "transform") v = transform(v);
       else if (prop === "easing") v = easing.test(v) ? v : "";
       else if (prop === "opacity" || prop === "glow" || prop === "font-weight") {
@@ -165,7 +174,12 @@ export function animation(target, declarations, frames, vars, issue, define) {
     }
     if (args.direction === "alternate") extra.push("alternate");
     if (timeline && extra.length) return fail("Cannot combine timeline and clip options on " + name);
-    const body = keyframes(frames.get(name), vars, timing, issue);
+    if (
+      target === "empty" &&
+      (timeline || !args.duration || !parts.some((x) => ["forwards", "both"].includes(x)))
+    )
+      return fail("Give the empty message a fixed duration and forwards fill");
+    const body = keyframes(frames.get(name), vars, timing, issue, target);
     if (!body) return fail("Review keyframes for " + name);
     specs.push([define(name, body), ...extra].join(" "));
   }
