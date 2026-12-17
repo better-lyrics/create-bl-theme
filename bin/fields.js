@@ -60,7 +60,7 @@ fields(
   "highlight-glow-",
   "enabled=animate-highlight-glow color=glow-color radius=highlight-glow-radius-from radius-to duration-ratio min-duration easing",
 );
-fields("backing", "backing-", "color font-size font-weight margin-top");
+fields("backing", "backing-", "color font-size font-weight margin-top opacity line-height letter-spacing");
 for (const [section, prefix] of [
   ["translation", "translated-"],
   ["romanization", "romanized-"],
@@ -82,7 +82,7 @@ fields(
 fields(
   "credits",
   "credits-",
-  "label color font-size font-weight letter-spacing opacity focused-opacity fade-duration",
+  "label color font-size font-weight letter-spacing opacity focused-opacity fade-duration align font-family line-height padding-inline padding-top padding-bottom",
 );
 const aliases = new Map(
   Object.entries({
@@ -169,6 +169,13 @@ export function normalize(path, value) {
   if (
     / (?:color|active-color|arc-color|track-color|background|border-color)$/.test(path) &&
     !path.startsWith("panel ") &&
+    !(
+      v.includes("album-primary(") &&
+      /^(?:okl(?:ab|ch)\(from |light-dark\(|color-mix\(in srgb,)/.test(v) &&
+      !/(?<![\w-])(?!(?:oklab|oklch|light-dark|color-mix|album-primary|calc|max|min|hypot|clamp)\()[a-z-]+\(/i.test(
+        v,
+      )
+    ) &&
     /gradient\(|url\(|light-dark\(|\bcurrentColor\b|\b(?:oklch|oklab|rgb|hsl)\(from|\bcalc\(/i.test(v)
   )
     throw new Error("Choose a solid renderer color");
@@ -255,17 +262,7 @@ export function declaration(d, value, put, focus, out) {
     )
       return put("line font-variation-settings", value);
     if (prop === "text-shadow" && !d.active && !d.past) {
-      const layers = postcss.list.comma(value);
-      if (
-        layers.length > 4 ||
-        (value !== "none" &&
-          !layers.every((a) =>
-            /^(?:0(?:px)?|-?[\d.]+(?:em|rem|px))\s+(?:0(?:px)?|-?[\d.]+(?:em|rem|px))\s+(?:0|[\d.]+(?:em|rem|px))\s+(?:#|rgba?\(|hsla?\(|[a-z]+$)/i.test(
-              a,
-            ),
-          ))
-      )
-        throw new Error("Check shadow offsets and colors");
+      checkShadow(value);
       return put("word text-shadow", value);
     }
     if (prop === "transition") {
@@ -339,6 +336,8 @@ export function declaration(d, value, put, focus, out) {
       return focus({ opacity: value === "visible" ? "1" : "0" });
     if (prop === "filter") return focus(filters(value));
     if (prop === "opacity") return focus({ opacity: normalize("line opacity", value) });
+    if (d.partial && prop === "transform" && /^scale\((?:\d*\.)?\d+\)$/.test(value))
+      return focus({ scale: value.slice(6, -1) });
     if (d.partial && prop === "color" && d.range.before && d.range.after) return put("line color", value);
     if (d.partial) throw new Error("Only line effects can vary with distance");
     if (target === "line" && (prop === "padding" || prop === "padding-block")) {
@@ -418,4 +417,18 @@ export function declaration(d, value, put, focus, out) {
   if (target === "line:active" && prop === "font-weight") return put("line:active font-weight", value);
   if (prop !== "transition" && paths.has(target + " " + prop)) return put(target + " " + prop, value);
   throw new Error("No matching " + target + " property for " + prop);
+}
+
+export function checkShadow(value) {
+  const layers = postcss.list.comma(value);
+  if (
+    layers.length > 4 ||
+    (value !== "none" &&
+      !layers.every((a) =>
+        /^(?:0(?:px)?|-?[\d.]+(?:em|rem|px))\s+(?:0(?:px)?|-?[\d.]+(?:em|rem|px))\s+(?:0|[\d.]+(?:em|rem|px))\s+(?:#|rgba?\(|hsla?\(|[a-z]+$)/i.test(
+          a,
+        ),
+      ))
+  )
+    throw new Error("Check shadow offsets and colors");
 }

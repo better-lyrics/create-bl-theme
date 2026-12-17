@@ -10,10 +10,19 @@ Use this workflow for CSS and RICS written for Better Lyrics 3.0.2.2. The render
 4. Edit the generated block directly. It contains the resolved values for the selected RICS preset. Changing a source variable later will not update those values. The command leaves existing blocks alone, including hand edits. To regenerate, first save your changes and remove only the generated block and its marker.
 5. Check the diff, run `npx create-bl-theme validate ./theme` for package and host checks, then compile in the Better Lyrics editor. Test a timed track, a line-synced track and unsynced lyrics. Check pause, seek, fullscreen, mixed-direction text, long words and translations.
 
+For themes with a companion script that sets numeric `data-ytmt-d` attributes, add `--script-distances` to both preview and write. The renderer computes those distances from the focused line. The default matches playback without that script. An `h` value needs a separate decision about how long to hold a line.
+
 ### Check the mapping
 
 | Release source | Renderer destination |
 | --- | --- |
+| Stage and PiP size and gap overrides | `stage` and `pip` sections, with PiP taking precedence in PiP stage |
+| Balanced wrapping and group spacing | `line { text-wrap: balance; word-spacing: 0.06em; }` on shaped spaces |
+| Relative OKLab and OKLCH palette | `album-primary(#b69df8)` uses the host album color with a fallback |
+| SVG circle paths and traveling masks | Procedural `instrumental` dot geometry and wave parameters. Quadratic waves use a sine approximation |
+| Delayed transform and opacity transitions | `scale-step` and `opacity-step` inside a focus side. Check the corresponding value lists |
+| Lead shadows and backing colors | `line:active` text shadows, `line:hover` active shadows and a separate `backing` palette |
+| Rounded cards | `credits` and `instrumental` background, border and padding. Page backdrop blur still needs the host |
 | `--blyrics-font-family`, line height, size, weight, padding | `line` typography and `gap` |
 | Inactive, active, hover and RTL styles | `line`, `line:active`, `line:hover`, `line:rtl` |
 | Opacity and filters on adjacent lines | `line { focus { before { … } after { … } } }` with the active value first |

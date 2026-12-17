@@ -134,14 +134,15 @@ async function main() {
   if (command === "migrate") {
     const rest = args.slice(1);
     const write = rest.includes("--write");
-    const paths = rest.filter((a) => a !== "--write");
+    const scriptDistances = rest.includes("--script-distances");
+    const paths = rest.filter((a) => a !== "--write" && a !== "--script-distances");
     if (paths.length > 1 || paths[0]?.startsWith("-")) {
-      console.error("Usage: create-bl-theme migrate [dir|file] [--write]");
+      console.error("Usage: create-bl-theme migrate [dir|file] [--write] [--script-distances]");
       process.exitCode = 1;
       return;
     }
     const target = paths[0] || ".";
-    await migrate(target, { write });
+    await migrate(target, { write, scriptDistances });
     return;
   }
 
@@ -1036,7 +1037,7 @@ async function bump(typeOrDir, dirArg) {
 }
 
 // ---------------------------------------------------------------------------
-async function migrate(target, { write } = {}) {
+async function migrate(target, { write, scriptDistances } = {}) {
   const resolved = path.resolve(process.cwd(), target);
 
   if (!fs.existsSync(resolved)) {
@@ -1062,7 +1063,7 @@ async function migrate(target, { write } = {}) {
   try {
     if (!/\.(css|rics)$/.test(stylePath)) throw new Error("Expected a .css or .rics file");
     const source = fs.readFileSync(stylePath, "utf-8");
-    const { output, block, flags, notes } = migrateSource(source, { rics: stylePath.endsWith(".rics") });
+    const { output, block, flags, notes } = migrateSource(source, { rics: stylePath.endsWith(".rics"), scriptDistances });
     console.log(pc.bold(shown));
     for (const n of notes) console.log(pc.dim(shown + ":" + n.line + " [native] " + n.message));
     for (const f of flags) console.log(pc.yellow(shown + ":" + f.line + " [" + f.code + "] " + f.message));

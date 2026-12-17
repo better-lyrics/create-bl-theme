@@ -57,18 +57,8 @@ export function browsing(entries, vars, put, consumed, issue, note, syncDefined)
             !["filter", "opacity"].every((key) => values.some((t) => t[1] === key))
           )
             continue;
-          if (values.some((t) => t[1] === "transform")) {
-            if (rules.has("transform") || entries.some((x) => x.browsing && x.prop === "transform")) {
-              issue(
-                line,
-                "declaration",
-                "Check the transform transition while browsing. Blur and opacity use separate clocks.",
-              );
-            } else note(line, "The scale stays on its line transition while browsing.");
-          }
           for (const [, key, duration, ease] of values) {
-            if (key === "transform") continue;
-            const base = path + (key === "filter" ? "blur-" : "");
+            const base = path + (key === "filter" ? "blur-" : key === "transform" ? "scale-" : "");
             put(base + "duration", duration);
             put(base + "easing", ease);
           }

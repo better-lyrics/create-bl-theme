@@ -64,6 +64,10 @@ With `--write`, the CLI appends the block to the same file. It keeps the origina
 
 The converter resolves RICS and CSS variables, maps typography, colors, spacing, focus, scrolling and effects, and binds supported keyframes to playback time. For example, an animation on `.blyrics--word` targets a timed `syllable`, while `.blyrics-word-group` targets the whole `word`. Rules for sync, pause and fullscreen become conditional blocks. Singer colors and alignment, viewport breakpoints, per-word opacity, text shadows, empty-state labels and fades, pre-onset styling, secondary row reveals and independent filter and opacity transitions also carry over. The converter also recognizes stage backgrounds, vertical masks, independent hover timing, pulsing text notes and SVG ring progress. The [frame audit](REGISTRY.md) compares all 29 store builds against release playback at three times each.
 
+For themes with a companion script that supplies signed `data-ytmt-d` line distances, add `--script-distances` to preview and write. This converts the numeric cases into focus stops. The default reproduces playback without the companion script. A held line still needs manual review.
+
+Stage and PiP sizing, balanced wrapping, separate backing colors, hover shadows and procedural dots now carry over. Relative palette colors use the host's album color or the theme's fallback. Font origins and effects that sample the underlying page stay in the review list.
+
 The generated values capture the current preset. Edit them in `@lyrics` after conversion. Use `validate` for package and host checks and the Better Lyrics editor for Rust diagnostics. See the [migration guide](skills/MIGRATION.md) for mappings and [registry results](REGISTRY.md) for the tested store builds.
 
 ### Install the theme skill for your AI assistant

@@ -1,3 +1,4 @@
+import { pipPair } from "./portable.js";
 import postcss from "postcss";
 import { resolve } from "./source.js";
 
@@ -84,4 +85,55 @@ export function layers(entries, vars, put, issue, note) {
     }
   }
   return consumed;
+}
+
+export function hoverPlate(entries, vars, put, consumed) {
+  const base = '.blyrics-container:not([data-sync="none"]) > .blyrics--line:not(.blyrics--instrumental)';
+  const idle = entries.filter((d) => !d.condition && d.selector === base + "::before");
+  const hot = entries.filter((d) => !d.condition && d.selector === base + ":hover::before");
+  if (!idle.length || !hot.length) return;
+  const map = new Map(idle.map((d) => [d.prop, d.value]));
+  const transition =
+    /^opacity ([.\d]+m?s) (ease|linear|ease-out), scale ([.\d]+m?s) (ease|linear|ease-out|linear\([.\d%, ]+\))$/.exec(
+      map.get("transition")?.replace(/\s+/g, " "),
+    );
+  const expected = {
+    content: '""',
+    position: "absolute",
+    inset: "0",
+    "z-index": "-1",
+    "pointer-events": "none",
+    opacity: "0",
+  };
+  if (
+    !transition ||
+    !Object.entries(expected).every(([k, v]) => map.get(k) === v) ||
+    !hot.every((d) => ["scale", "opacity"].includes(d.prop) && d.value === "1") ||
+    !["opacity", "scale"].every((p) => hot.some((d) => d.prop === p))
+  )
+    return;
+  try {
+    const radii = pipPair(map.get("border-radius"), entries, vars);
+    const radius = radii?.[0] ?? resolve(map.get("border-radius"), vars),
+      scale = resolve(map.get("scale"), vars),
+      color = resolve(map.get("background"), vars);
+    if (!/^[\d.]+(?:px|em|rem)$/.test(radius) || !(Number(scale) > 0 && Number(scale) <= 4)) return;
+    put("line:hover background", color);
+    if (radii) put("pip border-radius", radii[1]);
+    put("line border-radius", radius);
+    put("line:hover plate-lyrics-only", "true");
+    put("line:hover plate-scale", scale);
+    put("line:hover duration", transition[1]);
+    put("line:hover easing", transition[2]);
+    put("line:hover plate-duration", transition[3]);
+    put("line:hover plate-easing", transition[4]);
+    for (const d of [...idle, ...hot])
+      if (
+        Object.hasOwn(expected, d.prop) ||
+        ["scale", "transition", "background", "border-radius"].includes(d.prop)
+      )
+        consumed.add(d);
+  } catch {
+    return;
+  }
 }

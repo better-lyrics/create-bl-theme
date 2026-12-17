@@ -1,3 +1,4 @@
+import { indicators, indicatorTiming } from "./indicators.js";
 import { resolve } from "./source.js";
 
 const note = ".blyrics--instrumental.blyrics--line::after";
@@ -135,6 +136,17 @@ export function instrumental(entries, frames, vars, put, issue, report) {
       }
     }
   }
+  indicators(entries, frames, vars, put, consumed, report);
+  indicatorTiming(
+    entries,
+    frames,
+    vars,
+    put,
+    consumed,
+    local.some((d) => d.selector === ring && consumed.has(d) && d.prop === "width"),
+    !!content && consumed.has(content),
+    report,
+  );
   return consumed;
 }
 
@@ -225,7 +237,7 @@ function ringStyles(local, tokens, vars, put, consumed, issue, report) {
     }
   };
   putToken("--gapu", "gap", /^\d*\.?\d+$/);
-  putToken("--track-color", "track-color", /^(?:#|rgba?\(|oklch\((?!from)|color\(display-p3)/i);
+  putToken("--track-color", "track-color", /^(?:#|rgba?\(|oklch\(|light-dark\(|color\(display-p3)/i);
   if (
     tokens.get("--dur")?.value.replaceAll(" ", "") ===
     "max(0.2s,calc(var(--blyrics-duration,5s)*var(--dur-scale)-var(--dur-trim)))"

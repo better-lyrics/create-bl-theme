@@ -83,6 +83,7 @@ export function readSource(source, rics, report, note = () => {}) {
   const comments = new Set();
   root.walkComments((c) => comments.add(c.text.trim()));
   const entries = [];
+  const initials = new Map();
   const frames = new Map();
   const fonts = [];
   const settings = new Map();
@@ -104,6 +105,16 @@ export function readSource(source, rics, report, note = () => {}) {
     }
   }
   root.walkAtRules((at) => {
+    if (
+      at.name === "property" &&
+      at.parent === root &&
+      /^--[\w-]+$/.test(at.params) &&
+      at.nodes?.some((n) => n.prop === "syntax" && /^["']<color>["']$/.test(n.value)) &&
+      at.nodes.some((n) => n.prop === "inherits" && n.value === "true")
+    ) {
+      const value = at.nodes.find((n) => n.prop === "initial-value")?.value;
+      if (/^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i.test(value)) initials.set(at.params, value);
+    }
     if (at.name === "keyframes") frames.set(at.params, at.parent === root ? at : null);
     if (at.name === "font-face" || at.name === "import") fonts.push(at);
   });
@@ -178,14 +189,18 @@ export function readSource(source, rics, report, note = () => {}) {
       compareSpecificity(a.specificity, b.specificity) ||
       a.order - b.order,
   );
-  return { entries, frames, settings, fonts };
+  return { entries, frames, settings, fonts, initials };
 }
 
 export function resolve(value, vars, stack = [], budget = { left: 131072 }) {
   if ((budget.left -= value.length) < 0) throw new Error("Variable expansion exceeds the limit");
   if (!value.includes("var(")) return value;
   if (stack.length > 24 || value.length > 65536) throw new Error("Variable expansion exceeds the limit");
-  const parsed = parse(value);
+  const parsed = parse(
+    value.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[*/](?=var\()/g, (token) =>
+      token.length === 1 ? token + " " : token,
+    ),
+  );
   let size = 0;
   parsed.walk((n) => {
     if (n.type !== "function" || n.value !== "var") return;
@@ -200,6 +215,8 @@ export function resolve(value, vars, stack = [], budget = { left: 131072 }) {
     if (!raw && name === "--blyrics-lyric-inactive-color")
       raw =
         "color(from var(--blyrics-text-color, white) display-p3 r g b / var(--blyrics-inactive-opacity, 0.3))";
+    if (!raw && !fallback.length && name === "--blyrics-scale") raw = "0.95";
+    if (!raw && !fallback.length && name === "--blyrics-active-scale") raw = "1";
     if (!raw && name === "--blyrics-lyric-active-color")
       raw = "var(--blyrics-text-color, color(display-p3 1 1 1 / var(--blyrics-active-opacity, 1)))";
     if (!raw && fallback.length) raw = fallback.join(",").trim();

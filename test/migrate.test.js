@@ -194,12 +194,13 @@ test("maps secondary edges without resetting the other sides", () => {
   assert.match(block, /credits \{[^}]*font-weight: 500/);
 });
 
-test("reports a complex transform while retaining independent filter and opacity steps", () => {
+test("retains independent transform, filter and opacity steps", () => {
   const { block, flags } = css(
     ".blyrics--line {transition: filter calc(var(--blyrics-duration) / 2) .4s, opacity 300ms, transform 100ms 50ms;}",
   );
-  assert.equal(flags.length, 1);
-  assert.match(flags[0].message, /transform/);
+  assert.deepEqual(flags, []);
+  assert.match(block, /scale-step: 150ms/);
+  assert.match(block, /scale-easing: linear\(0, 0 33.333%/);
   assert.match(block, /filter-step: duration 0.5 .4s/);
   assert.match(block, /opacity-step: 300ms/);
 });
@@ -390,7 +391,7 @@ test("preserves the release scroll fallback when an authored duration is absent"
   );
 });
 
-test("keeps the two secondary row entries together and reports animated box metrics", () => {
+test("links secondary row heights to their independent entrance clocks", () => {
   const { block, flags } = css(`
  @keyframes reveal {from {opacity:0; transform:translateY(-6px) scaleY(0.98); max-height:0} to {max-height:500px}}
  .blyrics--line>.blyrics--romanized,.blyrics--line>.blyrics--translated{animation: reveal 0.5s ease-out backwards; transform-origin: top; overflow: hidden}
@@ -399,7 +400,8 @@ test("keeps the two secondary row entries together and reports animated box metr
   assert.match(block, /decoration-reveal: 500px;/);
   assert.match(block, /decoration-from: translateY\(-6px\) scaleY\(0.98\);/);
   assert.match(block, /translation-delay: 0.15s;/);
-  assert.ok(flags.some((f) => f.message.includes("animated height")));
+  assert.match(block, /decoration-flow: true;/);
+  assert.deepEqual(flags, []);
 });
 
 test("maps empty messages with separate fullscreen hold and exit", () => {

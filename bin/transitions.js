@@ -42,7 +42,7 @@ export function transition(d, value, put) {
     const args = postcss.list.space(part);
     const key = Number.isFinite(milliseconds(args[0])) ? "all" : args.shift();
     const relative = args[0]?.match(/^calc\(var\(--blyrics-duration\)\s*\/\s*([\d.]+)\)$/);
-    if (relative && Number(relative[1]) > 0 && ["opacity", "filter"].includes(key)) {
+    if (relative && Number(relative[1]) > 0 && ["opacity", "filter", "transform", "scale"].includes(key)) {
       const delay = args.find((a) => Number.isFinite(milliseconds(a))) || "0s";
       const timing = args.slice(1).filter((a) => a !== delay);
       if (
@@ -50,7 +50,7 @@ export function transition(d, value, put) {
         (timing.length && !/^(?:linear|ease(?:-in|-out|-in-out)?|cubic-bezier\([^)]+\))$/.test(timing[0]))
       )
         throw new Error("Review timing " + part);
-      times.set(key, {
+      times.set(key === "transform" ? "scale" : key, {
         step: "duration " + 1 / Number(relative[1]) + " " + delay,
         easing: timing[0] || "ease",
       });
@@ -64,15 +64,21 @@ export function transition(d, value, put) {
     if (
       !Number.isFinite(duration) ||
       rest.length > 1 ||
-      !/^(?:linear|ease(?:-in|-out|-in-out)?|cubic-bezier\([^)]+\))$/.test(easing)
+      !/^(?:linear|ease(?:-in|-out|-in-out)?|cubic-bezier\([^)]+\)|linear\([-.\d%,\s]+\))$/.test(easing)
     ) {
       unmapped.push(part);
+    } else if (key === "text-shadow") {
+      put("line shadow-duration", duration + delay + "ms");
+      put("line shadow-easing", heldCurve(duration, delay, easing));
     } else if (["transform", "scale"].includes(key) && !delay) {
       put("line transition", first);
       put("line enter-easing", easing);
       put("line exit-easing", easing);
-    } else if (["all", "filter", "opacity"].includes(key) && duration > 0) {
-      times.set(key, { step: duration + delay + "ms", easing: heldCurve(duration, delay, easing) });
+    } else if (["all", "filter", "opacity", "transform", "scale"].includes(key) && duration > 0) {
+      times.set(key === "transform" ? "scale" : key, {
+        step: duration + delay + "ms",
+        easing: heldCurve(duration, delay, easing),
+      });
     } else unmapped.push(part);
   }
 
