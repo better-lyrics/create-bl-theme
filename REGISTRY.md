@@ -209,7 +209,7 @@ The release side uses Braccato 1.20.0 in headless Chrome. The harness runs the r
 
 | Run | Converter | Compiler | Renderer |
 | --- | --- | --- | --- |
-| Earlier | [ab1219c](https://github.com/better-lyrics/create-bl-theme/commit/ab1219c3887e563c0c4c5919115022fe76207792) | [9ca8ff7](https://github.com/better-lyrics/better-lyrics/commit/9ca8ff7f2f360118cee664ecbf93f29d81d06e73) | [e2a5987](https://github.com/better-lyrics/braccato/commit/e2a598752812b20e3579dc871dc7acb57a05bbad) |
+| Earlier | [2743c0a](https://github.com/better-lyrics/create-bl-theme/commit/2743c0a5646e433f269241d601cae58392950f0d) | [5d6367f](https://github.com/better-lyrics/better-lyrics/commit/5d6367f7fa8fc85dcea1dd876e19deec101bf2b2) | [e2a5987](https://github.com/better-lyrics/braccato/commit/e2a598752812b20e3579dc871dc7acb57a05bbad) |
 | Current | [bc7ce9c](https://github.com/better-lyrics/create-bl-theme/commit/bc7ce9c692a04c4b9221fbdadd2f8b4ad72c80b6) | [5b51326](https://github.com/better-lyrics/better-lyrics/commit/5b5132674ddce53c864f66d2b7c3a0f7e35ef28b) | [f1f08ca](https://github.com/better-lyrics/braccato/commit/f1f08ca4c39a3930b9a176c4be141934e17528af) |
 
 The fixture uses a 560 × 640 scrolling panel, a 1280 px page, a 10 px root, Satoshi Variable from the release and ten timed English lines alternating singers. One line includes romanization and translation. The three SDR samples pause 1.8 seconds into different lines. CSS transitions settle and CSS animations are sampled at 1.8 seconds. These are still-frame checks. They do not verify continuous motion, external fonts, mixed scripts, empty states, instrumental gaps, hover, fullscreen, PiP, HDR or page styling.
