@@ -27,7 +27,7 @@ fields(
 fields(
   "line",
   "line-",
-  "background=line-bg-color border-color border-width border-radius enter-easing exit-easing",
+  "background=line-bg-color border-color border-width border-radius enter-easing exit-easing stage-background stage-border-width stage-border-color stage-radius stage-corners stage-hide-portrait",
 );
 fields(
   "line",
@@ -310,6 +310,12 @@ export function declaration(d, value, put, focus, out) {
     if (+saturate === 1 && +brightness === 1) return put("line browsing-blur", blur);
   }
   if (d.browsing) throw new Error("Browsing supports line opacity and blur");
+  if (
+    ["translation", "romanization"].includes(target) &&
+    /^(padding|margin)(-|$)/.test(prop) &&
+    ["initial", "unset"].includes(value)
+  )
+    value = "0";
   const edge = /^(padding|margin)-(top|right|bottom|left|block|inline)$/.exec(prop);
   if (edge && ["translation", "romanization"].includes(target) && !d.active) {
     const key = target + " " + edge[1];

@@ -1,3 +1,4 @@
+import { stagePlates, pastExits } from "./plates.js";
 import { layers } from "./layers.js";
 import { instrumental } from "./instrumental.js";
 import { animation, wave } from "./animations.js";
@@ -153,6 +154,23 @@ function singerField(d, vars, put) {
 function builtIn(d, vars) {
   const { target, prop, value, selector } = d;
   if (d.condition) return;
+  if (
+    selector === '.blyrics-container[data-no-lyrics="true"] .blyrics-line-main' &&
+    ["position:relative", "min-height:1lh"].includes(prop + ":" + value)
+  )
+    return "Empty messages already reserve a full line.";
+  if (
+    /^\.blyrics--(?:romanized|translated) \.blyrics-background-lyric$/.test(selector) &&
+    [
+      "padding:0",
+      "border:none",
+      "border:0",
+      "background:none",
+      "background:transparent",
+      "background:0",
+    ].includes(prop + ":" + value)
+  )
+    return "The backing run shares the secondary row with no extra box.";
   if (target === "word" && prop === "white-space" && value === "normal" && !d.unsupported)
     return "Native wrapping follows Unicode line-break opportunities.";
   if (
@@ -286,6 +304,8 @@ function convert(model, state, issue, define, note) {
   const singerVars = new Map(),
     sizes = new Map();
   const consumed = wordStates(entries, vars, put, issue);
+  stagePlates(entries, vars, put, consumed, issue);
+  if (!syncState.includes("none")) pastExits(entries, model.frames, put, note);
   for (const entry of instrumental(entries, model.frames, vars, put, issue, note)) consumed.add(entry);
   for (const entry of layers(entries, vars, put, issue, note)) consumed.add(entry);
   const syncDefined = new Set();
@@ -353,7 +373,7 @@ function convert(model, state, issue, define, note) {
       if (
         !kind &&
         selector.endsWith(".blyrics--line") &&
-        ["align-items", "text-align"].includes(prop) &&
+        ["align-items", "text-align", "justify-content"].includes(prop) &&
         d.value === "center"
       ) {
         put("panel message-align", "center");
@@ -525,6 +545,19 @@ function convert(model, state, issue, define, note) {
       }
     } catch (e) {
       const missing = e.message.match(/^No portable value for (--[\w-]+)$/)?.[1];
+      if (
+        missing &&
+        /^var\(\s*--[\w-]+\s*\)$/.test(d.value) &&
+        prop === "font-size" &&
+        ["translation", "romanization"].includes(target) &&
+        !scopedVars.has(missing) &&
+        !syncDefined.has(missing) &&
+        !missing.startsWith("--blyrics-")
+      ) {
+        put(target + " font-size", "1em");
+        note(line, missing + " is undefined. This row inherits the lyric font size.");
+        continue;
+      }
       if (missing && syncDefined.has(missing) && !state.includes("richsync") && !state.includes("synced")) {
         note(line, "Timing-specific variable " + missing + " only applies in its defined sync states.");
         continue;

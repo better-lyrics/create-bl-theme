@@ -317,3 +317,32 @@ test("keeps clock and stroke parameters on procedural rings and flags a custom p
   assert.equal(flags.length, 1);
   assert.equal(flags[0].line, 4);
 });
+
+test("keeps CSS resets and inheritance on secondary rows", () => {
+  const { block, flags } = css(
+    ".blyrics--romanized{padding-block:initial;padding:initial;font-size:var(---missing)}",
+  );
+  assert.deepEqual(flags, []);
+  assert.match(block, /padding: 0;/);
+  assert.match(block, /font-size: 1em;/);
+});
+
+test("maps stage plates, inset outlines and portrait exceptions", () => {
+  const row =
+    '.blyrics-container[data-layout="stage"] > .blyrics--line:not([data-blank="true"], [data-instrumental="true"])';
+  const { block, flags } = css(
+    row +
+      '{background:#333;outline:1px solid #fff;outline-offset:-1px;--r:.46em;border-radius:var(--r);corner-shape:superellipse(2)} @media (max-aspect-ratio: 4/5){.blyrics-pip-shell[data-layout="stage"] ' +
+      row +
+      "{background:none;outline:none}}",
+  );
+  assert.deepEqual(flags, []);
+  for (const pair of [
+    "background: #333",
+    "border-color: #fff",
+    "radius: .46em",
+    "corners: squircle",
+    "hide-portrait: true",
+  ])
+    assert.ok(block.includes("stage-" + pair), block);
+});
