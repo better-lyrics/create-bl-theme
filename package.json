@@ -12,7 +12,8 @@
     "skills"
   ],
   "scripts": {
-    "start": "node bin/cli.js"
+    "start": "node bin/cli.js",
+    "test": "node --test"
   },
   "keywords": [
     "better-lyrics",
@@ -25,7 +26,11 @@
   "dependencies": {
     "image-size": "^2.0.2",
     "picocolors": "^1.1.1",
+    "postcss": "^8.5.35",
+    "postcss-safe-parser": "^7.1.0",
+    "postcss-scss": "^4.0.9",
+    "postcss-value-parser": "^4.2.0",
     "prompts": "^2.4.2",
-    "rics": "^0.3.7"
+    "rics": "^0.3.22"
   }
 }

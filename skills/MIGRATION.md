@@ -1,88 +1,72 @@
-## Migrating a theme from the old animation engine
+## Migrate a current Better Lyrics store theme
 
-Older themes were written for the previous engine, which animated by toggling CSS classes and writing `transition-delay` values. The current engine uses the Web Animations API and normal inline text flow. If a user's existing theme references any of the removed hooks below, migrate it.
+Use this workflow for CSS and RICS written for Better Lyrics 3.0.2.2. The renderer compiles an `@lyrics` block to typed rules. CSS outside that block still styles the surrounding page.
 
-The fastest path is the CLI, which applies the mechanical rewrites and flags the rest:
+### Start with a preview
 
-```sh
-npx create-bl-theme@latest migrate ./their-theme          # preview, nothing is written
-npx create-bl-theme@latest migrate ./their-theme --write  # apply the automatic fixes in place
-```
+1. Run `npx create-bl-theme migrate ./theme`. A directory uses `style.rics` first, then `style.css`. Pass a file to override this choice.
+2. Read each `file:line [category]` message against the original source. The line refers to the declaration in the authored file, including when a mixin or loop generated multiple rules. A `[native]` note explains behavior the renderer handles directly.
+3. Run `npx create-bl-theme migrate ./theme --write` to append the proposed block. The command keeps the page CSS, font sources, comments and existing keyframes intact. Review items do not block a write. A parse failure stops the write.
+4. Edit the generated block directly. It contains the resolved values for the selected RICS preset. Changing a source variable later will not update those values. The command leaves existing blocks alone, including hand edits. To regenerate, first save your changes and remove only the generated block and its marker.
+5. Check the diff, run `npx create-bl-theme validate ./theme` for package and host checks, then compile in the Better Lyrics editor. Test a timed track, a line-synced track and unsynced lyrics. Check pause, seek, fullscreen, mixed-direction text, long words and translations.
 
-When editing by hand, apply this mapping.
+For themes with a companion script that sets numeric `data-ytmt-d` attributes, add `--script-distances` to both preview and write. The renderer computes those distances from the focused line. The default matches playback without that script. An `h` value needs a separate decision about how long to hold a line.
 
-Safe automatic rewrites:
+Desktop player rules with pixel width and height limits become responsive by default. For example, `when windowed and min-width(900px) and min-height(540px)` follows the open lyrics panel as the window resizes. For a fixed snapshot, use `npx create-bl-theme migrate ./theme --viewport 1440x900`. Page CSS stays responsive in either case. Review unsupported conditions and overlapping queries.
 
-- `.blyrics-zero-dur-animate` becomes `.blyrics-line-synced-word`.
-- `var(--blyrics-anim-delay, X)` becomes `X`, and `var(--blyrics-anim-delay)` with no fallback becomes `0s`. The engine owns per-word stagger now, so this variable is never set. Keep any `--blyrics-duration` reference; that one still exists.
+Line filters combine opacity with distance stops. The converter maps sepia, saturation, hue rotation in degrees, brightness and blur. Review filters applied in a different order. Active word selectors can set the unsung text color while timed highlights continue. Four-corner seek backgrounds can use angled bands, singer origins and three scale stops. The converter reports unsupported geometry. It never runs a theme’s JavaScript. For player motion, translate event handlers into CSS keyframes on the extension’s `.blyrics-transition-enter`, `-leave`, `-queue`, `-cover` and `-track` layers.
 
-Needs a human decision (do not blindly rewrite):
+### Check the mapping
 
-- `.blyrics--word.blyrics--animating` has no class equivalent. The engine animates each word's `::after` overlay directly. Remove per-word active rules, or drive them from `--blyrics-duration` and `[data-long-word]`.
-- `.blyrics--pre-animating`, `.blyrics--break`, and `.blyrics--has-trailing-space` were removed. Delete those rules. `.blyrics--pre-animating` was a one-reflow marker used to restart CSS keyframes; the engine no longer restarts anything that way, and its window was identical to `.blyrics--animating` anyway.
-- Words are no longer direct `<span>` children of the line. `.blyrics--line > span` and `.blyrics-container > div > span` no longer select words; use `.blyrics--word`. Translations and romanizations are `<div class="blyrics--translated blyrics-content-line">`, not `<span>`.
-- The lyric line is no longer a flexbox. Replace `justify-content` / `order` / `flex-flow` on `.blyrics--line` with `text-align` and `transform-origin`.
-- Rules on `.blyrics--word::after` should also target `.blyrics-word-highlight`, because long wrapped words render their highlight in a real child element, not `::after`.
+| Release source | Renderer destination |
+| --- | --- |
+| Stage and PiP size and gap overrides | `stage` and `pip` sections, with PiP taking precedence in PiP stage |
+| Balanced wrapping and group spacing | `line { text-wrap: balance; word-spacing: 0.06em; }` on shaped spaces |
+| Relative OKLab and OKLCH palette | `album-primary(#b69df8)` uses the host album color with a fallback |
+| SVG circle paths and traveling masks | Procedural `instrumental` dot geometry and wave parameters. Quadratic waves use a sine approximation |
+| Delayed transform and opacity transitions | `scale-step` and `opacity-step` inside a focus side. Check the corresponding value lists |
+| Lead shadows and backing colors | `line:active` text shadows, `line:hover` active shadows and a separate `backing` palette |
+| Rounded cards | `credits` and `instrumental` background, border and padding. Page backdrop blur still needs the host |
+| `--blyrics-font-family`, line height, size, weight, padding | `line` typography and `gap` |
+| Inactive, active, hover and RTL styles | `line`, `line:active`, `line:hover`, `line:rtl` |
+| Opacity and filters on adjacent lines | `line { focus { before { … } after { … } } }` with the active value first |
+| `[data-agent="v2"]` color and alignment | `singer(v2)` with `color`, `active-color`, `glow-color` and `align` |
+| Minimum and maximum page widths in pixels | `responsive(2rem, 900px 3rem, <=480px 1.5rem)` |
+| Word state opacity, stacked shadows and long-word glow | `word` opacity fields, `text-shadow` and `glow { long-color: …; long-threshold: …; }` |
+| Separate opacity and filter transitions | `opacity-step`, `filter-step` and their easings inside focus sides |
+| Linear and elliptical background gradients | `panel backdrop` and `line:active backdrop` accept up to four layers |
+| Vertical alpha mask on the lyric stack | `panel mask` with two to eight stops that scroll with the content |
+| Stage backgrounds, inset outlines and superellipse corners | `line` fields beginning with `stage-`, including `stage-hide-portrait` for PiP |
+| Hover and surrounding rows | `line:hover` and `line` fields beginning with `browsing-` have independent timing |
+| Secondary row reveal | `panel decoration-duration`, `decoration-easing`, `decoration-from` and `translation-delay`. Check height and clipping separately. |
+| Icon and message pseudo-elements on an empty line | `panel` message and icon typography |
+| Sync, playback and fullscreen selectors | `when richsync`, `when paused`, `when fullscreen` and intersections |
+| Scroll, swipe, glow and wobble controls | `scroll`, `word { highlight { … } glow { … } }` and `word` |
+| Musical note pseudo-elements and SVG progress rings | Native instrumental text, glow, pivot, blank rows and `pause-pulse-browsing`, or `icon: ring` with arc, track, stroke, gap, delay and duration controls. Check custom paths. |
+| Translations, romanization, instrumentals and credits | `translation`, `romanization`, `instrumental`, `credits` |
+| Animations on a line, word group, timed word span or letter | `line`, `word`, `syllable` or `letter` animation binding |
 
-Preserved (do not change): every color, font, layout, and effect variable, plus `--blyrics-duration` (still set on both words and lines), `--lyric-transition-amount-start` / `--lyric-transition-amount-end`, `.blyrics-container`, `.blyrics--line`, `.blyrics--word`, `.blyrics--active`, `.blyrics--animating` (line-level only), `.blyrics--paused`, `.blyrics-user-scrolling`, `.blyrics--translated`, `.blyrics--romanized`, `.blyrics--instrumental*`, `.blyrics-rtl`, `data-sync`, `data-agent`, and `[blyrics-dfs]`. A theme that only sets variables needs no changes.
-
-### Do not collapse `.blyrics--animating` into `.blyrics--active`
-
-They look interchangeable and are not. A line carries both, on two different clocks:
-
-| Class | Clock | Closes |
-| ----- | ----- | ------ |
-| `.blyrics--active` | Audio time plus `--blyrics-scroll-timing-offset` (0.5s default), so it runs ahead of what you hear | When the scroll target moves on, roughly half a second before the line stops playing |
-| `.blyrics--animating` | Audio time | Once the line's own words have actually finished |
-
-Anything that dims, blurs, hides, or shrinks previous lines must key off `.blyrics--animating`, or off both. Keying it off `.blyrics--active` alone makes the previous line drop out while its last word is still being sung. `.blyrics--active` is for scroll-anchored affordances: which line is centered, cursor, hit targets.
+A release `.blyrics--word` represents one timed part. For example, `.blyrics--word { animation: rise 400ms linear; }` with a matching CSS keyframe definition becomes a clip like this one.
 
 ```css
-/* wrong: previous line vanishes mid-word */
-.blyrics-container > div:not(.blyrics--active) { opacity: 0; }
-
-/* right: matches either, so it also works on engines older than 2.4.0.1 */
-.blyrics-container > :is(.blyrics--active, .blyrics--animating) { opacity: 1; }
-```
-
-`.blyrics--paused` sits on the line and on each of its words while playback is paused. Use it to freeze theme-authored CSS animations in step with the engine.
-
-### Intent-level migration (effects that break silently)
-
-Renaming classes and variables is not enough. The old engine let themes customize or disable an effect by hooking its class or its `@keyframes`; the new engine builds every animation from CSS variables and ignores those hooks, so the old customization goes dead and the engine's DEFAULT effect comes back. These changes compile fine and pass a syntactic migration, so you have to recognize the intent and re-express it. Watch a richsync song after migrating and check each effect.
-
-**A redefined `@keyframes blyrics-wobble` or `@keyframes blyrics-glow` does nothing now.** The engine reads keyframe values from variables, not from these at-rules. Translate the keyframe's stops into the matching variables:
-
-- Wobble: map the keyframe transforms to `--blyrics-word-wobble-transform-from` (0%), `--blyrics-word-wobble-transform-peak`, `--blyrics-word-wobble-transform-settle`, and `--blyrics-word-wobble-transform-to` (100%), with `--blyrics-word-wobble-peak-offset` (default 0.125) and `--blyrics-word-wobble-settle-offset` (default 0.75) for the middle stop positions. For example, a theme that replaced the default horizontal `scaleX` wobble with a subtle upward drift (`0% { translateY(0) } 100% { translateY(-0.0375em) }`) becomes:
-
-  ```css
-  :root {
-    --blyrics-word-wobble-transform-from: translateY(0);
-    --blyrics-word-wobble-transform-peak: translateY(-0.005em);
-    --blyrics-word-wobble-transform-settle: translateY(-0.028em);
-    --blyrics-word-wobble-transform-to: translateY(-0.0375em);
+@lyrics {
+  @keyframes rise {
+    from { transform: translateY(0.1em); }
+    to { transform: translateY(0); }
   }
-  ```
-
-  If the intent was just to remove the wobble, set `--blyrics-animate-word-wobble: 0` instead. Then delete the dead `@keyframes`.
-- Glow: map to `--blyrics-highlight-glow-filter-from` / `--blyrics-highlight-glow-filter-to` (both `drop-shadow(...)` strings using `var(--blyrics-glow-color)`), or set `--blyrics-animate-highlight-glow: 0` to remove it.
-
-**Per-word glow color works.** The engine composes the glow filter with `var(--blyrics-glow-color)` left unresolved, so each word resolves its own color through the Web Animations API. The old "null the glow on `::after`, restore it on `[data-long-word]`" pattern carries straight over:
-
-```css
-.blyrics--word::after {
-  --blyrics-glow-color: color(display-p3 1 1 1 / 0.0001);
-}
-.blyrics--word[data-long-word]::after,
-.blyrics--word[data-long-word] > .blyrics-word-highlight {
-  --blyrics-glow-color: color(display-p3 1 1 1 / 1);
+  syllable { animation: rise 400ms; }
 }
 ```
 
-Long wrapped words render their highlight in a real `.blyrics-word-highlight` child, so target it alongside `::after`. Tune the blur with `--blyrics-highlight-glow-radius-from` / `--blyrics-highlight-glow-radius-to` while keeping per-word color. Setting the full `--blyrics-highlight-glow-filter-from` / `--blyrics-highlight-glow-filter-to` instead resolves the color once at the container, so every word shares one glow color. Use `--blyrics-animate-highlight-glow: 0` to turn glow off.
+The renderer samples clips on the playback clock. The converter moves easing onto keyframe stops and translates common duration formulas into `animation-timeline`. Fixed delays use a sampled easing curve. A transition lasting half a line after a 400 ms delay becomes `duration 0.5 400ms` on a focus step. A distance list with more than two stops keeps its per-line spacing. The release letter wave becomes regular keyframes and a highlight-based timeline unless disabled or replaced by a custom letter animation.
 
-**Disabling an effect** was done many ways: `animation: none` on the dead animating class, a `@keyframes` flattened to `transform: none`, `.blyrics--word::after { display: none }`, a full `::after` / `::before` reset, a zero-alpha `--blyrics-glow-color`, a zero duration, or a forced `transform: translateY(0) !important`. All of them collapse to one flag now: `--blyrics-animate-line-scale`, `--blyrics-animate-word-wobble`, `--blyrics-animate-highlight-swipe`, `--blyrics-animate-highlight-glow`, `--blyrics-animate-highlight-fade`, `--blyrics-animate-scroll`, `--blyrics-animate-instrumental` (each `1` on, `0` off). Set the flag and delete the old hack.
+For an empty panel, the converter maps a fixed-duration fade with forwards fill to `empty { animation: …; }`. A fullscreen override can hold the message and then slide it out. Check the final opacity since the renderer holds that pose.
 
-**`--blyrics-anim-delay` carried timing, not just a value.** The engine no longer sets it, so migration flattens it to `0s`. If a theme used it to stagger or hold a per-word or per-line transition (for example to keep the previous line visible until the next one starts), that timing is gone. Re-express deliberate offsets with a static `transition-delay`, or lean on the line enter/exit and `--blyrics-scale-transition-duration` timing the engine now owns. Line-transition feel is the most likely thing to need hand-tuning in the live extension.
+### Resolve the review list
 
-**Do not assume exactly one active line.** The engine can mark several lines `.blyrics--active` at once while scrolling. Selectors like `.blyrics--active ~ div` or `:not(.blyrics--active)` that assumed a single active line (common in "hide past lines / dim upcoming lines" designs) can behave differently; verify them on a real song.
+- **Scope**. Keep page selectors outside the block. Use a supported state or a focus list for lyric styling. Review singer-specific animations, compound media queries and decorative pseudo-elements. A global override could affect every singer.
+- **Variable or setting**. Check the selected preset, missing defaults, conditional declarations and cycles. Supply a literal value or an expression supported by the renderer. Recheck values after changing presets.
+- **Font**. Keep a fallback family. The CLI preserves URLs and never downloads fonts. Check the extension's allowed sources before depending on an external face.
+- **Declaration, animation or keyframe**. Review both the binding and any reported stop. An unsupported stop prevents the converter from binding a partial animation. Replace 3D motion, infinite loops and CSS-specific effects with supported channels where appropriate.
+
+A clean migration means no unresolved mappings were detected. Verify fonts, timing and appearance in playback before publishing.
