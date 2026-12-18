@@ -66,6 +66,10 @@ The converter resolves RICS and CSS variables, maps typography, colors, spacing,
 
 For themes with a companion script that supplies signed `data-ytmt-d` line distances, add `--script-distances` to preview and write. This converts the numeric cases into focus stops. The default reproduces playback without the companion script. A held line still needs manual review.
 
+For a responsive desktop player, preview with `npx create-bl-theme migrate ./theme --viewport 1440x900`. Add `--write` to the same command to apply it. The size is in CSS pixels. This samples pixel-based min/max width and height media queries with the lyrics tab open. It keeps separate windowed and fullscreen rules. Page CSS stays responsive, while generated lyric settings use the sampled dimensions. Start from another copy of the original for a smaller profile. Other conditions still need review.
+
+Line filters combine opacity with distance stops. Check any reported sepia or hue rotation against the original colors. The converter keeps the blur, saturation and opacity it can express. It never runs a theme’s JavaScript. For player motion, translate event handlers into CSS keyframes on the extension’s `.blyrics-transition-enter`, `-leave`, `-queue`, `-cover` and `-track` layers.
+
 Stage and PiP sizing, balanced wrapping, separate backing colors, hover shadows and procedural dots now carry over. Relative palette colors use the host's album color or the theme's fallback. Font origins and effects that sample the underlying page stay in the review list.
 
 The generated values capture the current preset. Edit them in `@lyrics` after conversion. Use `validate` for package and host checks and the Better Lyrics editor for Rust diagnostics. See the [migration guide](skills/MIGRATION.md) for mappings and [registry results](REGISTRY.md) for the tested store builds.

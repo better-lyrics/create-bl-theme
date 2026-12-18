@@ -108,3 +108,43 @@ test("maps local card paint and leaves compositor blur visible for review", () =
   assert.equal(flags.length, 1);
   assert.match(flags[0].message, /backdrop-filter/);
 });
+
+test("samples desktop player conditions without leaking them to a compact panel or contradictory states", () => {
+  const source = `
+:root{--blyrics-font-weight:500}
+@media (min-width:1050px) and (min-height:580px) {
+ #layout ytmusic-player-page:not([player-fullscreened],[is-mweb-modernization-enabled]) #side-panel:has(tp-yt-paper-tab:nth-of-type(2)[aria-selected=true]) .blyrics-container {
+  --blyrics-font-weight:700;
+  padding-top:31cqh;
+  & > .blyrics--line {padding-inline:5% !important}
+ }
+ ytmusic-player-page:not([player-fullscreened])[player-fullscreened] #side-panel .blyrics-container {--blyrics-font-weight:800}
+}
+@media (orientation:portrait){.blyrics--line {font-size:10px}}`;
+  const sample = (height) => migrateSource(source, { rics: false, viewport: { width: 1050, height } });
+  const { block, flags, output } = sample(580);
+  assert.ok(output.startsWith(source));
+  assert.match(block, /when windowed \{[\s\S]*font-weight: 700/);
+  assert.match(block, /content-top: 31vh/);
+  assert.match(block, /inset: 5cqw/);
+  assert.doesNotMatch(block, /800/);
+  assert.equal(flags.length, 1);
+  assert.match(flags[0].message, /orientation/);
+  assert.doesNotMatch(sample(579).block, /700|31vh/);
+  assert.doesNotMatch(css(source).block, /700|31vh/);
+});
+
+test("multiplies filter opacity into distance stops while keeping filter resets and tint warnings", () => {
+  const { block, flags } = css(`
+.blyrics-container{--blyrics-line-opacity-after:1 .8 .6}
+.blyrics--line{filter:sepia(1) opacity(30%) blur(2px)}
+.blyrics--line.blyrics--active,.blyrics--line:has(~ .blyrics--active){filter:none}
+.blyrics--line:hover{filter:opacity(1) blur(0px)}
+`);
+  assert.match(block, /after \{\s*opacity: 1 0.24 0.18;/);
+  assert.match(block, /blur: 0 2px/);
+  assert.match(block, /line:hover \{\s*opacity: 1;/);
+  assert.equal(flags.length, 1);
+  assert.equal(flags[0].line, 3);
+  assert.match(flags[0].message, /sepia/);
+});

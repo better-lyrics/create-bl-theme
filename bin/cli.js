@@ -133,16 +133,28 @@ async function main() {
 
   if (command === "migrate") {
     const rest = args.slice(1);
+    const at = rest.indexOf("--viewport");
+    let viewport;
+    if (at !== -1) {
+      const size = /^([1-9]\d{0,4})x([1-9]\d{0,4})$/.exec(rest[at + 1] || "");
+      if (!size) {
+        console.error("Expected --viewport WIDTHxHEIGHT in CSS pixels");
+        process.exitCode = 1;
+        return;
+      }
+      viewport = { width: Number(size[1]), height: Number(size[2]) };
+      rest.splice(at, 2);
+    }
     const write = rest.includes("--write");
     const scriptDistances = rest.includes("--script-distances");
     const paths = rest.filter((a) => a !== "--write" && a !== "--script-distances");
     if (paths.length > 1 || paths[0]?.startsWith("-")) {
-      console.error("Usage: create-bl-theme migrate [dir|file] [--write] [--script-distances]");
+      console.error("Usage: create-bl-theme migrate [dir|file] [--write] [--script-distances] [--viewport WIDTHxHEIGHT]");
       process.exitCode = 1;
       return;
     }
     const target = paths[0] || ".";
-    await migrate(target, { write, scriptDistances });
+    await migrate(target, { write, scriptDistances, viewport });
     return;
   }
 
@@ -1037,7 +1049,7 @@ async function bump(typeOrDir, dirArg) {
 }
 
 // ---------------------------------------------------------------------------
-async function migrate(target, { write, scriptDistances } = {}) {
+async function migrate(target, { write, scriptDistances, viewport } = {}) {
   const resolved = path.resolve(process.cwd(), target);
 
   if (!fs.existsSync(resolved)) {
@@ -1063,7 +1075,7 @@ async function migrate(target, { write, scriptDistances } = {}) {
   try {
     if (!/\.(css|rics)$/.test(stylePath)) throw new Error("Expected a .css or .rics file");
     const source = fs.readFileSync(stylePath, "utf-8");
-    const { output, block, flags, notes } = migrateSource(source, { rics: stylePath.endsWith(".rics"), scriptDistances });
+    const { output, block, flags, notes } = migrateSource(source, { rics: stylePath.endsWith(".rics"), scriptDistances, viewport });
     console.log(pc.bold(shown));
     for (const n of notes) console.log(pc.dim(shown + ":" + n.line + " [native] " + n.message));
     for (const f of flags) console.log(pc.yellow(shown + ":" + f.line + " [" + f.code + "] " + f.message));

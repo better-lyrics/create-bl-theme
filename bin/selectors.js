@@ -328,6 +328,17 @@ export function classify(selector) {
   if (target === "panel" && /::?(?:before|after)\b|\[data-no-lyrics/.test(last))
     return { ...result, host: true };
   if (!target && /\.blyrics--|\.blyrics-word-|\[data-agent/.test(last)) target = "unknown";
+  if (
+    !target &&
+    /\.blyrics--|\.blyrics-word-/.test(s) &&
+    own.some((a) =>
+      /^(?:#main-panel|#blyrics-(?:fs-column|song-info|title|artist)|\.blyrics-fs-info-(?:row|actions))$/.test(
+        a,
+      ),
+    ) &&
+    !parts.some((p) => simples(p.compound).some((a) => subjects.has(a)))
+  )
+    return { ...result, host: true };
   if (!target && !own.every((a) => PAGE.test(a)) && /\.blyrics--|\.blyrics-word-/.test(s))
     return { ...result, unsupported: true };
   if (!target && !own.every((a) => PAGE.test(a))) return { ...result, host: true };

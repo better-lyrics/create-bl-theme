@@ -1,3 +1,4 @@
+import { atViewport, playerScope } from "./viewport.js";
 import postcss from "postcss";
 import scss from "postcss-scss";
 import recover from "postcss-safe-parser";
@@ -76,7 +77,7 @@ function ricsTree(source, report) {
   return untagged;
 }
 
-export function readSource(source, rics, report, note = () => {}) {
+export function readSource(source, rics, report, note = () => {}, viewport) {
   const preprocess =
     rics || /(?:^|\n)\s*(?:\$[\w-]+\s*:|@(?:if|for|each|mixin|include|function)\b)/.test(source);
   const root = preprocess ? ricsTree(source, report) : postcss.parse(source);
@@ -137,6 +138,9 @@ export function readSource(source, rics, report, note = () => {}) {
         );
       }
     }
+    const desktop = atViewport(condition, viewport);
+    if (desktop === false) return;
+    if (desktop) condition = undefined;
     const decls = rule.nodes.filter((d) => d.type === "decl");
     if (!decls.length) return;
     if (
@@ -161,7 +165,10 @@ export function readSource(source, rics, report, note = () => {}) {
       }
       const weight = specificity(s);
       for (const selector of expandIs(s)) {
-        const info = classify(selector);
+        const projected = desktop && playerScope(selector);
+        if (projected === null) continue;
+        const info = projected || classify(selector);
+        if (projected) info.player = true;
         info.specificity = weight;
         info.selector = s.replace(/\s+/g, " ");
         const both =

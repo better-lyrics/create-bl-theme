@@ -183,6 +183,10 @@ export function normalize(path, value) {
 }
 
 export function variable(name, value, put) {
+  if (name === "active-text-shadow") {
+    checkShadow(value);
+    return put("line:active text-shadow", value);
+  }
   const path = variables.get(name) || aliases.get(name) || settings.get(name);
   if (path) return put(path, value, aliases.has(name));
   const list = /^line-(opacity|blur|brightness|saturate|scale|scale-x|weight)(?:-(before|after))?$/.exec(
@@ -216,14 +220,28 @@ export function variable(name, value, put) {
   throw new Error("No renderer equivalent for --blyrics-" + name);
 }
 
-function filters(value) {
+function filters(value, review) {
   const values = { blur: "0", brightness: "1", saturate: "1" };
+  if (review) values.filterOpacity = 1;
   if (value === "none") return values;
   value = value.replace(
     /blur\(calc\(([\d.]+)(px|rem)\s*\*\s*([\d.]+)\)\)/g,
     (_, a, unit, b) => "blur(" + Number(a) * Number(b) + unit + ")",
   );
   for (const fn of postcss.list.space(value)) {
+    const alpha = review && /^opacity\(((?:\d*\.)?\d+)(%?)\)$/.exec(fn);
+    if (alpha) {
+      values.filterOpacity *= Math.min(1, Number(alpha[1]) / (alpha[2] ? 100 : 1));
+      continue;
+    }
+    const tint = review && /^(?:sepia|hue-rotate)\((-?(?:\d*\.)?\d+)(?:%|deg|rad|turn)?\)$/.exec(fn);
+    if (tint) {
+      if (+tint[1])
+        review(
+          "Adjust the line color to match " + fn + ". Blur, saturation and opacity are converted separately.",
+        );
+      continue;
+    }
     const [, key, v] = /^(blur|brightness|saturate)\(((?:\d*\.)?\d+(?:px|rem|%)?)\)$/.exec(fn) || [];
     if (!key || (key === "blur" ? v.endsWith("%") : /[a-z]/.test(v))) throw new Error("Review filter " + fn);
     values[key] = parseFloat(v) === 0 ? "0" : v.endsWith("%") ? String(parseFloat(v) / 100) : v;
@@ -231,7 +249,7 @@ function filters(value) {
   return values;
 }
 
-export function declaration(d, value, put, focus, out) {
+export function declaration(d, value, put, focus, out, review) {
   let { prop, target } = d;
   if (target === "line" && !d.partial && prop === "border") {
     const parts = postcss.list.space(value);
@@ -334,7 +352,7 @@ export function declaration(d, value, put, focus, out) {
     if (prop === "transition") return transition(d, value, put);
     if (prop === "visibility" && /^(hidden|visible)$/.test(value))
       return focus({ opacity: value === "visible" ? "1" : "0" });
-    if (prop === "filter") return focus(filters(value));
+    if (prop === "filter") return focus(filters(value, review));
     if (prop === "opacity") return focus({ opacity: normalize("line opacity", value) });
     if (d.partial && prop === "transform" && /^scale\((?:\d*\.)?\d+\)$/.test(value))
       return focus({ scale: value.slice(6, -1) });
@@ -355,8 +373,11 @@ export function declaration(d, value, put, focus, out) {
   }
   if (target === "line:hover") {
     if (prop === "filter") {
-      const { blur, saturate, brightness } = filters(value);
-      if (+saturate === 1 && +brightness === 1) return put("line:hover blur", blur);
+      const { blur, saturate, brightness, filterOpacity } = filters(value, review);
+      if (+saturate === 1 && +brightness === 1) {
+        if (value.includes("opacity(")) put("line:hover opacity", String(filterOpacity));
+        return put("line:hover blur", blur);
+      }
     }
     if (prop === "transition" && /^(?:all )?[.\d]+m?s(?: [^,]+)?$/.test(value)) {
       const [, duration, timing] = /([.\d]+m?s)(?: (.*))?$/.exec(value);
@@ -381,7 +402,9 @@ export function declaration(d, value, put, focus, out) {
   )
     return put("line " + prop, value);
   if (target === "line" && !d.partial && prop === "padding-inline" && postcss.list.space(value).length === 1)
-    return put("line inset", value);
+    return put("line inset", d.player && /^([.\d]+)%$/.test(value) ? value.slice(0, -1) + "cqw" : value);
+  if (target === "panel" && prop === "padding-top" && /^[.\d]+cqh$/.test(value))
+    return put("panel content-top", value.slice(0, -3) + "vh");
   if (target === "panel" && /^padding(?:-(?:inline|block|top|bottom|left|right))?$/.test(prop)) {
     const values = postcss.list.space(value);
     const [t, r = t, b = t, l = r] = values;

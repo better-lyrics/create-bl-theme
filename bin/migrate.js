@@ -50,17 +50,28 @@ function indent(text) {
 function focusLists(candidates, out) {
   for (const [name, neutral] of Object.entries(effects)) {
     const rules = candidates.filter((c) => c.values[name] != null);
-    if (!rules.length) continue;
+    const alpha =
+      name === "opacity" &&
+      candidates.some((c) => c.values.filterOpacity != null && c.values.filterOpacity !== 1)
+        ? candidates.filter((c) => c.values.filterOpacity != null)
+        : [];
+    if (!rules.length && !alpha.length) continue;
     const sides = ["before", "after"].map((side) => {
       const list = [];
+      const stops = alpha.length
+        ? (out.get("line focus " + side + " opacity") ?? out.get("line focus opacity"))?.split(/\s+/)
+        : undefined;
       for (let i = 0; i <= 32; i++) {
-        const hit = rules.findLast((c) => {
+        const covers = (c) => {
           const range = c.range[side];
           return range && range[0] <= i && i <= range[1];
-        });
+        };
+        const hit = rules.findLast(covers);
         const fallback =
           name === "scale" ? (out.get(i ? "line scale" : "line:active scale") ?? neutral) : neutral;
-        list.push(hit?.values[name] ?? fallback);
+        const factor = alpha.findLast(covers)?.values.filterOpacity;
+        const value = hit?.values[name] ?? stops?.[i] ?? stops?.at(-1) ?? fallback;
+        list.push(factor == null ? value : String(Number((Number(value) * factor).toFixed(6))));
       }
       while (list.length > 1 && list.at(-1) === list.at(-2)) list.pop();
       if (list.length > 2) {
@@ -70,7 +81,7 @@ function focusLists(candidates, out) {
       }
       return list.join(" ");
     });
-    if (sides[0] === sides[1]) {
+    if (sides[0] === sides[1] && !alpha.length) {
       out.set("line focus " + name, sides[0]);
     } else {
       out.set("line focus before " + name, sides[0]);
@@ -161,6 +172,33 @@ function singerField(d, vars, put) {
 function builtIn(d, vars) {
   const { target, prop, value, selector } = d;
   if (d.condition) return;
+  if (
+    !d.unsupported &&
+    !d.partial &&
+    target === "line" &&
+    !selector.includes("data-no-lyrics") &&
+    ["isolation:isolate", "box-sizing:border-box"].includes(prop + ":" + value)
+  )
+    return "Each native lyric line has its own drawing area including padding.";
+  if (
+    ["syllable", "letter"].includes(target) &&
+    !d.unsupported &&
+    !d.active &&
+    !d.past &&
+    value === "none" &&
+    ["translate", "scale"].includes(prop)
+  )
+    return "Glyphs start without extra translation or scaling.";
+  if (
+    target === "letter" &&
+    !d.unsupported &&
+    prop === "transform" &&
+    value === "none" &&
+    vars.get("--blyrics-letter-wave-transform") === "none"
+  )
+    return "The letter motion is already disabled.";
+  if (target === "credits" && !d.unsupported && prop === "text-shadow" && value === "none")
+    return "The native credits have no default text shadow.";
   if (
     selector === "[is-mweb-modernization-enabled] .blyrics-container" &&
     ["backdrop-filter:none", "filter:none", "border:0", "background:none"].includes(prop + ":" + value)
@@ -782,7 +820,14 @@ function convert(model, state, issue, define, note) {
           waveLine = line;
         } else if (!["active-opacity", "inactive-opacity", "text-color"].includes(key)) variable(key, v, put);
       } else {
-        declaration(d, v, put, (values) => candidates.push({ values, range: d.range }), out);
+        declaration(
+          d,
+          v,
+          put,
+          (values) => candidates.push({ values, range: d.range }),
+          out,
+          (message) => issue(line, "filter", message),
+        );
       }
     } catch (e) {
       const missing = e.message.match(/^No portable value for (--[\w-]+)$/)?.[1];
@@ -901,7 +946,7 @@ function convert(model, state, issue, define, note) {
   return out;
 }
 
-export function migrateSource(source, { rics = true, scriptDistances = false } = {}) {
+export function migrateSource(source, { rics = true, scriptDistances = false, viewport } = {}) {
   const flags = [],
     seen = new Set(),
     notes = [];
@@ -932,7 +977,16 @@ export function migrateSource(source, { rics = true, scriptDistances = false } =
       );
     return unchanged;
   }
-  const model = readSource(source, rics, issue, note);
+  const model = readSource(source, rics, issue, note, viewport);
+  if (viewport)
+    note(
+      1,
+      "Lyric media queries sampled at " +
+        viewport.width +
+        " × " +
+        viewport.height +
+        " CSS pixels. Page CSS remains responsive.",
+    );
   model.scriptDistances = scriptDistances;
   const keys = new Map();
   function define(name, body) {

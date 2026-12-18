@@ -12,6 +12,10 @@ Use this workflow for CSS and RICS written for Better Lyrics 3.0.2.2. The render
 
 For themes with a companion script that sets numeric `data-ytmt-d` attributes, add `--script-distances` to both preview and write. The renderer computes those distances from the focused line. The default matches playback without that script. An `h` value needs a separate decision about how long to hold a line.
 
+For a responsive desktop player, preview with `npx create-bl-theme migrate ./theme --viewport 1440x900`. Add `--write` to the same command to apply it. The size is in CSS pixels. This samples pixel-based min/max width and height media queries with the lyrics tab open. It keeps separate windowed and fullscreen rules. Page CSS stays responsive, while generated lyric settings use the sampled dimensions. Start from another copy of the original for a smaller profile. Other conditions still need review.
+
+Line filters combine opacity with distance stops. Check any reported sepia or hue rotation against the original colors. The converter keeps the blur, saturation and opacity it can express. It never runs a theme’s JavaScript. For player motion, translate event handlers into CSS keyframes on the extension’s `.blyrics-transition-enter`, `-leave`, `-queue`, `-cover` and `-track` layers.
+
 ### Check the mapping
 
 | Release source | Renderer destination |
