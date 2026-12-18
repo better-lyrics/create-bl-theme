@@ -1,4 +1,4 @@
-import { atViewport, playerScope } from "./viewport.js";
+import { atViewport, viewportTerm, playerScope } from "./viewport.js";
 import postcss from "postcss";
 import scss from "postcss-scss";
 import recover from "postcss-safe-parser";
@@ -119,6 +119,7 @@ export function readSource(source, rics, report, note = () => {}, viewport) {
     if (at.name === "keyframes") frames.set(at.params, at.parent === root ? at : null);
     if (at.name === "font-face" || at.name === "import") fonts.push(at);
   });
+  const breakpoints = new Set();
   root.walkRules((rule) => {
     let selectors = rule.selectors;
     let condition;
@@ -138,6 +139,8 @@ export function readSource(source, rics, report, note = () => {}, viewport) {
         );
       }
     }
+    let responsive = !viewport && viewportTerm(condition);
+    if (responsive && breakpoints.size >= 8 && !breakpoints.has(responsive)) responsive = undefined;
     const desktop = atViewport(condition, viewport);
     if (desktop === false) return;
     if (desktop) condition = undefined;
@@ -165,10 +168,14 @@ export function readSource(source, rics, report, note = () => {}, viewport) {
       }
       const weight = specificity(s);
       for (const selector of expandIs(s)) {
-        const projected = desktop && playerScope(selector);
+        const projected = (desktop || responsive) && playerScope(selector);
         if (projected === null) continue;
         const info = projected || classify(selector);
         if (projected) info.player = true;
+        if (projected && responsive) {
+          breakpoints.add(responsive);
+          info.scopes = info.scopes.map((scope) => [...scope, responsive]);
+        }
         info.specificity = weight;
         info.selector = s.replace(/\s+/g, " ");
         const both =
@@ -179,7 +186,7 @@ export function readSource(source, rics, report, note = () => {}, viewport) {
           if (entries.length >= 100000) throw new Error("Too many declarations after selector expansion");
           entries.push({
             ...info,
-            condition,
+            condition: projected && responsive ? undefined : condition,
             prop: d.prop,
             value: d.value,
             important: !!d.important,

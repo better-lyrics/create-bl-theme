@@ -12,9 +12,9 @@ Use this workflow for CSS and RICS written for Better Lyrics 3.0.2.2. The render
 
 For themes with a companion script that sets numeric `data-ytmt-d` attributes, add `--script-distances` to both preview and write. The renderer computes those distances from the focused line. The default matches playback without that script. An `h` value needs a separate decision about how long to hold a line.
 
-For a responsive desktop player, preview with `npx create-bl-theme migrate ./theme --viewport 1440x900`. Add `--write` to the same command to apply it. The size is in CSS pixels. This samples pixel-based min/max width and height media queries with the lyrics tab open. It keeps separate windowed and fullscreen rules. Page CSS stays responsive, while generated lyric settings use the sampled dimensions. Start from another copy of the original for a smaller profile. Other conditions still need review.
+Desktop player rules with pixel width and height limits become responsive by default. For example, `when windowed and min-width(900px) and min-height(540px)` follows the open lyrics panel as the window resizes. For a fixed snapshot, use `npx create-bl-theme migrate ./theme --viewport 1440x900`. Page CSS stays responsive in either case. Review unsupported conditions and overlapping queries.
 
-Line filters combine opacity with distance stops. Check any reported sepia or hue rotation against the original colors. The converter keeps the blur, saturation and opacity it can express. It never runs a theme’s JavaScript. For player motion, translate event handlers into CSS keyframes on the extension’s `.blyrics-transition-enter`, `-leave`, `-queue`, `-cover` and `-track` layers.
+Line filters combine opacity with distance stops. The converter maps sepia, saturation, hue rotation in degrees, brightness and blur. Review filters applied in a different order. Active word selectors can set the unsung text color while timed highlights continue. Four-corner seek backgrounds can use angled bands, singer origins and three scale stops. The converter reports unsupported geometry. It never runs a theme’s JavaScript. For player motion, translate event handlers into CSS keyframes on the extension’s `.blyrics-transition-enter`, `-leave`, `-queue`, `-cover` and `-track` layers.
 
 ### Check the mapping
 

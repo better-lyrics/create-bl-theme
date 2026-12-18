@@ -35,6 +35,7 @@ This pass started with 572 review items in 19 builds. It removed 237, leaving 33
 | 20 | Independent scale clocks and numeric userscript distance stops | 350 | 23.43 |
 | 21 | Make script distances optional and paint solid credit and icon cards | 340 | 22.82 |
 | 22 | Resolve default scales, shared word rest poses and spring timing | 335 | 22.82 |
+| 23 | Preserve active word colors, viewport conditions and angled seek highlights | 335 | 22.82 |
 
 Spicy's blur alone made the result worse. Its word spacing and backing palette needed to move together. Round 20 applied signed distances even though the release fixture ran without the companion script. The YTM M3 mean rose from 32.64 to 50.45. The default now preserves the script-free appearance. Pass `--script-distances` to generate the numeric stops. The script's special held-line state still has no duration in the stylesheet.
 

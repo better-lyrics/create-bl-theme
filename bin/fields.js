@@ -222,7 +222,7 @@ export function variable(name, value, put) {
 
 function filters(value, review) {
   const values = { blur: "0", brightness: "1", saturate: "1" };
-  if (review) values.filterOpacity = 1;
+  if (review) Object.assign(values, { filterOpacity: 1, sepia: "0", "hue-rotate": "0" });
   if (value === "none") return values;
   value = value.replace(
     /blur\(calc\(([\d.]+)(px|rem)\s*\*\s*([\d.]+)\)\)/g,
@@ -234,12 +234,14 @@ function filters(value, review) {
       values.filterOpacity *= Math.min(1, Number(alpha[1]) / (alpha[2] ? 100 : 1));
       continue;
     }
-    const tint = review && /^(?:sepia|hue-rotate)\((-?(?:\d*\.)?\d+)(?:%|deg|rad|turn)?\)$/.exec(fn);
-    if (tint) {
-      if (+tint[1])
-        review(
-          "Adjust the line color to match " + fn + ". Blur, saturation and opacity are converted separately.",
-        );
+    const sepia = review && /^sepia\(((?:\d*\.)?\d+)(%?)\)$/.exec(fn);
+    if (sepia) {
+      values.sepia = String(Math.min(1, +sepia[1] / (sepia[2] ? 100 : 1)));
+      continue;
+    }
+    const hue = review && /^hue-rotate\((-?(?:\d*\.)?\d+)(deg|rad|turn|grad)?\)$/.exec(fn);
+    if (hue && (hue[2] || +hue[1] === 0)) {
+      values["hue-rotate"] = String(+hue[1] * ({ rad: 180 / Math.PI, turn: 360, grad: 0.9 }[hue[2]] ?? 1));
       continue;
     }
     const [, key, v] = /^(blur|brightness|saturate)\(((?:\d*\.)?\d+(?:px|rem|%)?)\)$/.exec(fn) || [];

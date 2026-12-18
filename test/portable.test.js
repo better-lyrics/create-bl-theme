@@ -131,20 +131,70 @@ test("samples desktop player conditions without leaking them to a compact panel 
   assert.equal(flags.length, 1);
   assert.match(flags[0].message, /orientation/);
   assert.doesNotMatch(sample(579).block, /700|31vh/);
-  assert.doesNotMatch(css(source).block, /700|31vh/);
+  assert.match(css(source).block, /when windowed and min-width\(1050px\) and min-height\(580px\)[\s\S]*31vh/);
 });
 
-test("multiplies filter opacity into distance stops while keeping filter resets and tint warnings", () => {
+test("multiplies filter opacity into distance stops while keeping filter resets and tint", () => {
   const { block, flags } = css(`
 .blyrics-container{--blyrics-line-opacity-after:1 .8 .6}
-.blyrics--line{filter:sepia(1) opacity(30%) blur(2px)}
+.blyrics--line{filter:sepia(1) hue-rotate(.25turn) opacity(30%) blur(2px)}
 .blyrics--line.blyrics--active,.blyrics--line:has(~ .blyrics--active){filter:none}
 .blyrics--line:hover{filter:opacity(1) blur(0px)}
 `);
   assert.match(block, /after \{\s*opacity: 1 0.24 0.18;/);
   assert.match(block, /blur: 0 2px/);
   assert.match(block, /line:hover \{\s*opacity: 1;/);
-  assert.equal(flags.length, 1);
-  assert.equal(flags[0].line, 3);
-  assert.match(flags[0].message, /sepia/);
+  assert.equal(flags.length, 0);
+  assert.match(block, /sepia: 0 1/);
+  assert.match(block, /hue-rotate: 0 90/);
+});
+
+test("a timed active word can change the resting color without switching off the sweep", () => {
+  const { block, flags } = css(`
+    .blyrics--line {--blyrics-lyric-inactive-color:#678}
+    .blyrics--line:has([data-word-state="active"]) .blyrics--word {--blyrics-lyric-inactive-color:#abc}
+  `);
+  assert.deepEqual(flags, []);
+  assert.match(block, /unsung-color: #abc/);
+  assert.match(block, /color: #678/);
+});
+
+test("seek plates preserve their polygon, scale stops and singer pivot", () => {
+  const { block, flags } = css(`
+    .blyrics--line[data-agent="v2"] {--pivot:right}
+    .blyrics--line:hover::before {content:""}
+    .blyrics--line::before {
+      background:linear-gradient(90deg, #aff 0 .2em, #246 .2em 80%, #125 80%);
+      clip-path:polygon(0 10%,100% 0,100% 90%,0 100%);
+      transform-origin:var(--pivot) center;
+      animation: reveal 300ms ease-out;
+    }
+    @keyframes reveal {
+      from {transform:scaleX(.1) scaleY(.5)}
+      60% {transform:scaleX(.9) scaleY(1.1)}
+      to {transform:scale(1)}
+    }
+  `);
+  assert.deepEqual(flags, []);
+  assert.match(block, /plate-clip: 0 0.1 1 0 1 0.9 0 1/);
+  assert.match(block, /plate-bands: 0.8 0 .2 0/);
+  assert.match(block, /plate-keyframe: 0.6 0.9 1.1/);
+  assert.match(block, /singer\(v2\) \{\s*plate-origin: right/);
+});
+
+test("unsupported plate geometry stays in the review list", () => {
+  const { block, flags } = css(
+    '.blyrics--line:hover::before {content:"";background:#fff;clip-path:circle(50%)}',
+  );
+  assert.doesNotMatch(block, /plate-clip/);
+  assert.ok(flags.some((d) => d.message.includes("clip-path")));
+});
+
+test("an active detail color takes precedence over the default translation highlight", () => {
+  const { block } = css(`
+  .blyrics--line { --detail:#abc; --blyrics-translated-active-color:#fff }
+  .blyrics--line:has([data-word-state=active]) { --detail:#def }
+  .blyrics--line .blyrics--translated {color:var(--detail)}
+ `);
+  assert.match(block, /active-color: #def/);
 });

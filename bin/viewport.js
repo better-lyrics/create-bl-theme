@@ -1,16 +1,26 @@
 import { argumentsOf, classify, compounds, simples } from "./selectors.js";
 
-export function atViewport(condition, viewport) {
-  if (!viewport || !condition?.startsWith("@media ")) return;
+export function viewportTerm(condition) {
+  if (!condition?.startsWith("@media ")) return;
   const tests = condition.replace(/^@media (?:screen and )?/i, "").split(/\s+and\s+/i);
-  let matches = true;
+  const terms = new Map();
   for (const test of tests) {
     const dimension = /^\((min|max)-(width|height):\s*(\d+(?:\.\d+)?)px\)$/i.exec(test);
     if (!dimension) return;
-    const actual = viewport[dimension[2].toLowerCase()];
-    matches &&= dimension[1].toLowerCase() === "min" ? actual >= +dimension[3] : actual <= +dimension[3];
+    const key = dimension[1].toLowerCase() + "-" + dimension[2].toLowerCase();
+    if (terms.has(key) || +dimension[3] > 100000) return;
+    terms.set(key, key + "(" + dimension[3] + "px)");
   }
-  return matches;
+  return [...terms.values()].join(" and ");
+}
+
+export function atViewport(condition, viewport) {
+  const term = viewportTerm(condition);
+  if (!viewport || !term) return;
+  return term.split(" and ").every((test) => {
+    const [, side, key, bound] = /^(min|max)-(width|height)\(([.\d]+)px\)$/.exec(test);
+    return side === "min" ? viewport[key] >= +bound : viewport[key] <= +bound;
+  });
 }
 
 // A desktop lyrics-tab sample has one active panel. Keep unrelated player
