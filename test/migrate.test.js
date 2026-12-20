@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { migrateSource } from "../bin/migrate.js";
+import { migratedMinimum, migrateSource } from "../bin/migrate.js";
 const css = (source) => migrateSource(source, { rics: false });
 
 test("resolves inherited values and preserves host styling and font declarations", () => {
@@ -84,6 +84,13 @@ test("leaves existing blocks intact and ignores strings and comments", () => {
   assert.equal(css(input).output, input);
   assert.equal(css(input).flags[0].line, 2);
   assert.ok(css(input.split("\n")[0]).block);
+});
+
+test("migration raises legacy builds and prereleases without lowering newer requirements", () => {
+  for (const old of [undefined, "3.1.9", "3.1.9.1", "3.2.0.5", "3.2.0.5-canary"])
+    assert.equal(migratedMinimum(old), "3.2.0");
+  for (const supported of ["3.2.0", "3.2.0.0", "3.2.1.5", "3.2.1", "4.0.0"])
+    assert.equal(migratedMinimum(supported), supported);
 });
 
 test("the packaged cutoff matches the extension when both projects are checked out", (t) => {

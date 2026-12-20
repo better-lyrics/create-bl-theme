@@ -1,5 +1,17 @@
 # Store theme migration audit
 
+## Native layout release
+
+Run the audit from the extension checkout after building its theme compiler. It now checks every entry in each theme’s build history. For each entry it derives the proposed minimum version using the CLI migration, passes that build to the extension’s resolver, then compiles the complete stylesheet and any newly generated block. The registry stays unchanged. The store derives each new build’s minimum from the published metadata. Older releases keep their original requirements.
+
+```bash
+node_modules/.bin/tsx --tsconfig tsconfig.json ../create-bl-theme/tooling/registry.ts ../themes --json
+```
+
+At [485fd84](https://github.com/better-lyrics/themes/blob/485fd84897a7030662ac6b04f1c0a5bd46e77e19/index.lock.json), all 30 current and 11 historical builds passed the compiler and compatibility checks for Better Lyrics 3.2.0.0 after migration. Of those, 27 had review items. Inspect the reported styling and external font references before publishing. A successful compile alone cannot verify visual fidelity.
+
+## Earlier release audit
+
 All 29 builds selected for Better Lyrics 3.0.2.2 compiled as complete stylesheets and as standalone typed `@lyrics` blocks. The [registry snapshot](https://github.com/better-lyrics/themes/blob/852497b6f0649b88647c362ff552851f978749ef/index.lock.json) uses the first compatible build in lockfile order, including Sustain 1.0.33.
 
 - **13 builds have no review items.** They are Colorful Vocals, Expressive, Impatient, Material3, Minimal, Modern Player, Recover Theme, Spinning Record, Spotlight, Sustain, thejosueps-equal-tweaks-id, WolftheE Theme and YouTube TV Theme.

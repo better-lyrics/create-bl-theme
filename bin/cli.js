@@ -10,7 +10,7 @@ import { imageSize } from "image-size";
 import { execSync, spawn } from "child_process";
 import { compileWithDetails } from "rics";
 import { NATIVE_LAYOUT_VERSION } from "./nativeLayout.js";
-import { marker, migrateSource } from "./migrate.js";
+import { marker, migratedMinimum, migrateSource } from "./migrate.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1057,11 +1057,9 @@ function migratedMetadata(file) {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     throw new Error("Expected an object in metadata.json");
   }
-  const parts = String(metadata.minVersion ?? "").split("-")[0].split(".").map(Number);
-  const floor = NATIVE_LAYOUT_VERSION.split(".").map(Number);
-  const difference = floor.map((value, i) => (parts[i] || 0) - value).find(Boolean);
-  if (difference > 0 || (difference === undefined && !parts[3])) return null;
-  metadata.minVersion = NATIVE_LAYOUT_VERSION;
+  const minimum = migratedMinimum(metadata.minVersion);
+  if (minimum === metadata.minVersion) return null;
+  metadata.minVersion = minimum;
   const indent = original.match(/\n([ \t]+)"/)?.[1] ?? 2;
   return JSON.stringify(metadata, null, indent) + "\n";
 }

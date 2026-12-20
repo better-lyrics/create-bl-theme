@@ -9,6 +9,16 @@ import { instrumental } from "./instrumental.js";
 import { animation, wave } from "./animations.js";
 import { declaration, isHostVar, normalize, settings, variable } from "./fields.js";
 import { readSource, resolve } from "./source.js";
+import { NATIVE_LAYOUT_VERSION } from "./nativeLayout.js";
+
+export function migratedMinimum(version) {
+  if (typeof version !== "string") return NATIVE_LAYOUT_VERSION;
+  const parts = version.split("-")[0].split(".").map(Number);
+  const floor = NATIVE_LAYOUT_VERSION.split(".").map(Number);
+  const difference = floor.map((value, i) => (parts[i] || 0) - value).find(Boolean);
+  if (difference > 0 || (difference === undefined && !parts[3])) return version;
+  return NATIVE_LAYOUT_VERSION;
+}
 
 const axes = [
   ["richsync", "synced", "none"],
