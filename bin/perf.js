@@ -5,7 +5,14 @@
 
 import { compareSpecificity, compounds, parseRules, simples, specificity, splitTopLevel } from "./css.js";
 import { COSTS, FEATURES } from "./perf-costs.js";
-import { commentSettings } from "./webgl.js";
+
+function commentSettings(css) {
+  const out = new Map();
+  for (const [, comment] of css.matchAll(/\/\*([\s\S]*?)\*\//g)) {
+    for (const [, key, value] of comment.matchAll(/(blyrics-[\w-]+)\s*=\s*([^;]+);/g)) out.set(key, value.trim());
+  }
+  return out;
+}
 
 /** Elements always above the lyrics container. */
 const ANCESTOR = /^(?::root|html|body|ytmusic-app|ytmusic-app-layout|ytmusic-player-page|#layout|#content|#player-page|#side-panel|#tab-renderer|#blyrics-wrapper)$/;

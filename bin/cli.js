@@ -9,8 +9,9 @@ import { fileURLToPath } from "url";
 import { imageSize } from "image-size";
 import { execSync, spawn } from "child_process";
 import { compileWithDetails } from "rics";
-import { DISCORD_URL, migrateForWebgl, withoutBlock } from "./webgl.js";
+import { NATIVE_LAYOUT_VERSION } from "./nativeLayout.js";
 import { perfReport } from "./perf.js";
+import { lyricsStart, marker, migratedMinimum, migrateSource } from "./migrate.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,11 +34,9 @@ const pkg = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf-8")
 );
 
-// Cross-platform browser opener
-const IS_PRERELEASE = pkg.version.includes("-");
-/** How to run this release through npx. */
-const NPX = `npx create-bl-theme@${IS_PRERELEASE ? "beta" : "latest"}`;
+const NPX = `npx create-bl-theme@${pkg.version.includes("-") ? "beta" : "latest"}`;
 
+// Cross-platform browser opener
 function openBrowser(url) {
   const platform = process.platform;
   let command;
@@ -116,9 +115,8 @@ async function main() {
     return;
   }
 
-  // JSON goes to stdout alone, so it comes before the banner.
-  if (command === "perf" && args.includes("--json")) {
-    perf(args.slice(1).find((a) => !a.startsWith("-")) || ".", { json: true });
+  if (command === "perf") {
+    perf(args.slice(1).find((arg) => !arg.startsWith("-")) || ".", { json: args.includes("--json") });
     return;
   }
 
@@ -144,14 +142,28 @@ async function main() {
 
   if (command === "migrate") {
     const rest = args.slice(1);
+    const at = rest.indexOf("--viewport");
+    let viewport;
+    if (at !== -1) {
+      const size = /^([1-9]\d{0,4})x([1-9]\d{0,4})$/.exec(rest[at + 1] || "");
+      if (!size) {
+        console.error("Expected --viewport WIDTHxHEIGHT in CSS pixels");
+        process.exitCode = 1;
+        return;
+      }
+      viewport = { width: Number(size[1]), height: Number(size[2]) };
+      rest.splice(at, 2);
+    }
     const write = rest.includes("--write");
-    const target = rest.find((a) => !a.startsWith("-")) || ".";
-    await migrate(target, { write });
-    return;
-  }
-
-  if (command === "perf") {
-    perf(args.slice(1).find((a) => !a.startsWith("-")) || ".");
+    const scriptDistances = rest.includes("--script-distances");
+    const paths = rest.filter((a) => a !== "--write" && a !== "--script-distances");
+    if (paths.length > 1 || paths[0]?.startsWith("-")) {
+      console.error("Usage: create-bl-theme migrate [dir|file] [--write] [--script-distances] [--viewport WIDTHxHEIGHT]");
+      process.exitCode = 1;
+      return;
+    }
+    const target = paths[0] || ".";
+    await migrate(target, { write, scriptDistances, viewport });
     return;
   }
 
@@ -173,8 +185,8 @@ ${pc.bold("Usage:")}
   ${pc.cyan("create-bl-theme")} validate [dir|url]  Validate a theme (local or GitHub)
   ${pc.cyan("create-bl-theme")} publish [dir]       Check publishing status
   ${pc.cyan("create-bl-theme")} bump [type] [dir]   Bump version (patch, minor, major)
-  ${pc.cyan("create-bl-theme")} migrate [dir|file]  Migrate a theme to the current engine and the WebGL renderer
-  ${pc.cyan("create-bl-theme")} perf [dir|file]     Show what a theme's effects cost in the WebGL renderer (--json)
+  ${pc.cyan("create-bl-theme")} migrate [dir|file]  Preview conversion to @lyrics (use --write to apply)
+  ${pc.cyan("create-bl-theme")} perf [dir|file]     Estimate 3.1 source effects only (--json)
   ${pc.cyan("create-bl-theme")} skill [dir]         Install the theme skill into your AI assistants
 
 ${pc.bold("Options:")}
@@ -190,7 +202,6 @@ ${pc.bold("Examples:")}
   ${pc.dim("$")} create-bl-theme bump minor ./my-theme
   ${pc.dim("$")} create-bl-theme migrate
   ${pc.dim("$")} create-bl-theme migrate ./my-theme --write
-  ${pc.dim("$")} create-bl-theme perf ./my-theme
   ${pc.dim("$")} create-bl-theme skill
 
 ${pc.bold("Theme Structure:")}
@@ -338,7 +349,7 @@ async function create(targetDir) {
     id: response.id,
     title: response.title,
     creators: [response.creator],
-    minVersion: "2.0.5.6",
+    minVersion: NATIVE_LAYOUT_VERSION,
     hasShaders: response.hasShaders,
     version: "1.0.0",
     tags: response.tags,
@@ -637,7 +648,10 @@ async function validate(dir) {
     } else {
       // Validate RICS syntax
       try {
-        const result = compileWithDetails(ricsSource);
+        const start = ricsSource.lastIndexOf(marker);
+        const migrated = start >= 0 && ricsSource.slice(start + marker.length).trimStart().startsWith("@lyrics");
+        const result = compileWithDetails(migrated ? ricsSource.slice(0, start) : ricsSource);
+        if (migrated) warnings.push("Check the generated @lyrics block in the Better Lyrics editor. This validates only the host RICS.");
         if (result.errors && result.errors.length > 0) {
           for (const err of result.errors) {
             const location = err.start
@@ -1045,19 +1059,20 @@ async function bump(typeOrDir, dirArg) {
 }
 
 // ---------------------------------------------------------------------------
-// Theme migration (old class-toggle engine -> new Web Animations API engine)
-//
-// Rewrites the unambiguous changes and flags the ones that need a human
-// decision. Every rewrite matches a literal token (a class name or a var()
-// call), so it is safe on both plain CSS and RICS source. The full mapping,
-// including the intent-level cases the codemod only flags, is in
-// skills/MIGRATION.md.
-// ---------------------------------------------------------------------------
+function migratedMetadata(file) {
+  if (!fs.existsSync(file)) return null;
+  const original = fs.readFileSync(file, "utf8");
+  const metadata = JSON.parse(original);
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    throw new Error("Expected an object in metadata.json");
+  }
+  const minimum = migratedMinimum(metadata.minVersion);
+  if (minimum === metadata.minVersion) return null;
+  metadata.minVersion = minimum;
+  const indent = original.match(/\n([ \t]+)"/)?.[1] ?? 2;
+  return JSON.stringify(metadata, null, indent) + "\n";
+}
 
-/**
- * The style file a target names: a file path is used directly; a directory prefers style.rics,
- * then style.css (same rule as validate). Exits when there is none.
- */
 function stylePathOf(target, log = console.log) {
   const resolved = path.resolve(process.cwd(), target);
 
@@ -1086,135 +1101,19 @@ function compiledStyle(stylePath, text) {
   }
 }
 
-async function migrate(target, { write } = {}) {
-  const stylePath = stylePathOf(target);
-  const source = fs.readFileSync(stylePath, "utf-8");
-  const engine = migrateSource(source);
-  // The WebGL renderer pass reads the compiled CSS, so RICS nesting and variables are resolved.
-  const { css: compiled, errors } = compiledStyle(stylePath, withoutBlock(engine.output));
-  // Values read from half a theme would be wrong, so nothing is written from one.
-  if (errors.length > 0) {
-    console.log(pc.red(pc.bold("  style.rics does not compile, so nothing was migrated. Fix this and run migrate again:")));
-    errors.forEach((message) => console.log(pc.red(`    - ${message}`)));
-    console.log();
-    process.exit(1);
-  }
-  const webgl = migrateForWebgl(engine.output, compiled);
-  const output = webgl.output;
-  // The two passes are reported apart: the WebGL findings stand on their own, and the old engine's
-  // still matter to the current DOM renderer. A flag the WebGL block settles is not repeated.
-  const sections = [
-    {
-      title: "WebGL renderer",
-      changes: webgl.changes,
-      flags: webgl.flags.map(placed),
-      unsupported: webgl.unsupported.map(placed),
-    },
-    {
-      title: "Current renderer (left over from the old animation engine)",
-      changes: engine.changes,
-      flags: engine.flags.filter((f) => !webgl.settles.includes(f.code)),
-      unsupported: [],
-    },
-  ];
-  const changes = sections.flatMap((s) => s.changes);
-  const flags = sections.flatMap((s) => s.flags);
-  const unsupported = sections.flatMap((s) => s.unsupported);
-
-  const rel = path.relative(process.cwd(), stylePath);
-  const shown = rel && !rel.startsWith("..") ? rel : stylePath;
-
-  console.log(pc.bold(`  Migrating ${pc.cyan(shown)}`));
-  console.log(pc.dim(`  auto-applied: ${changes.length}    needs review: ${flags.length}    not possible yet: ${unsupported.length}`));
-  console.log();
-
-  if (changes.length === 0 && flags.length === 0 && unsupported.length === 0) {
-    console.log(pc.green("  Nothing to migrate. This theme only uses stable selectors and variables."));
-    console.log();
-    return;
-  }
-
-  for (const section of sections) {
-    if (section.changes.length === 0 && section.flags.length === 0 && section.unsupported.length === 0) continue;
-    console.log(pc.bold(pc.underline(`  ${section.title}`)));
-    console.log();
-
-    if (section.changes.length > 0) {
-      console.log(pc.green(pc.bold("  Applied automatically:")));
-      section.changes.forEach((c) => console.log(pc.dim(`    L${c.line}  `) + c.message));
-      console.log();
-    }
-
-    if (section.flags.length > 0) {
-      console.log(pc.yellow(pc.bold("  Needs review (not changed):")));
-      section.flags.forEach((f) => console.log(pc.yellow(`    ${f.at}  `) + f.message));
-      console.log();
-    }
-
-    if (section.unsupported.length > 0) {
-      console.log(pc.magenta(pc.bold("  Not possible in the WebGL renderer yet:")));
-      section.unsupported.forEach((f) => console.log(pc.magenta(`    ${f.at}  `) + f.message));
-      console.log();
-      console.log(pc.magenta("  If your theme needs one of these, ask in the Better Lyrics Discord so it can be added to"));
-      console.log(pc.magenta("  the renderer: ") + pc.cyan(DISCORD_URL));
-      console.log();
-    }
-  }
-
-  if (!write) {
-    console.log(pc.dim("  This was a preview. Re-run with ") + pc.cyan("--write") + pc.dim(" to apply the automatic fixes."));
-    console.log();
-    return;
-  }
-
-  fs.writeFileSync(stylePath, output);
-  console.log(pc.green(`  Wrote ${shown}`));
-
-  // Re-validate RICS still compiles after writing, same check as validate.
-  if (stylePath.endsWith(".rics")) {
-    try {
-      const result = compileWithDetails(output);
-      if (result.errors && result.errors.length > 0) {
-        console.log(pc.red(pc.bold("  Warning: migrated style.rics no longer compiles:")));
-        result.errors.forEach((err) => {
-          const loc = err.start ? ` (line ${err.start.line}, column ${err.start.column})` : "";
-          console.log(pc.red(`    - ${err.message}${loc}`));
-        });
-      } else {
-        console.log(pc.dim("  RICS still compiles cleanly."));
-      }
-    } catch (e) {
-      console.log(pc.red(`  Warning: could not compile migrated RICS - ${e.message}`));
-    }
-  }
-
-  if (flags.length > 0) {
-    console.log();
-    console.log(pc.yellow("  Resolve the review items above by hand, then run ") + pc.cyan("validate") + pc.yellow("."));
-  }
-  console.log();
-}
-
-// ---------------------------------------------------------------------------
-// Perf report: which features of the WebGL renderer a theme turns on and what
-// each costs (bin/perf.js, with the costs in bin/perf-costs.js).
-// ---------------------------------------------------------------------------
-
 function perf(target, { json } = {}) {
   const log = json ? console.error : console.log;
   const stylePath = stylePathOf(target, log);
-  // The block migrate wrote is what the WebGL renderer reads, so it is read too.
   const source = fs.readFileSync(stylePath, "utf-8");
-  const { css, errors } = compiledStyle(stylePath, source);
+  const start = lyricsStart(source, stylePath.endsWith(".rics"));
+  const migrated = start >= 0;
+  const { css, errors } = compiledStyle(stylePath, migrated ? source.slice(0, start) : source);
   if (errors.length > 0) {
     log(pc.red(pc.bold("  style.rics does not compile, so it cannot be read:")));
     errors.forEach((message) => log(pc.red(`    - ${message}`)));
     process.exit(1);
   }
   const report = perfReport(css);
-  // What migrate would still write: until then the report sees the variables only, not the rules.
-  const engine = migrateSource(source).output;
-  const migrated = migrateForWebgl(engine, compiledStyle(stylePath, withoutBlock(engine)).css).output === source;
   const rel = path.relative(process.cwd(), stylePath);
   const shown = rel && !rel.startsWith("..") ? rel : stylePath;
   if (json) {
@@ -1224,12 +1123,9 @@ function perf(target, { json } = {}) {
 
   const paint = { low: pc.green, medium: pc.yellow, high: pc.red };
   const label = (cost) => paint[cost](pc.bold(cost.toUpperCase().padEnd(6)));
-  console.log(pc.bold(`  What ${pc.cyan(shown)} costs in the WebGL renderer`));
+  console.log(pc.bold(`  Estimated 3.1 effects in ${pc.cyan(shown)}`));
+  console.log(pc.dim("  This report reads source variables before the first @lyrics block."));
   console.log();
-  if (!migrated) {
-    console.log(pc.yellow(`  migrate would still change this theme; run ${pc.cyan("migrate --write")} first, since this report reads only the renderer's variables.`));
-    console.log();
-  }
   for (const feature of report.features) {
     console.log(`  ${label(feature.cost)}  ${pc.bold(feature.title)}: ${feature.reason}.`);
     for (const source of feature.source) console.log(pc.dim(`          ${source}`));
@@ -1243,180 +1139,65 @@ function perf(target, { json } = {}) {
   console.log();
 }
 
-/** A WebGL pass finding with `at`, where it applies, in the shape the old-engine flags print. */
-function placed(item) {
-  const where = item.where.filter(Boolean);
-  if (where.length === 0) return { ...item, at: "" };
-  // A selector's end says which elements it picks, so long ones keep their end.
-  const shown = where.slice(0, 2).map((w) => (w.length > 70 ? `...${w.slice(-67)}` : w));
-  const more = where.length > 2 ? ` (+${where.length - 2} more)` : "";
-  return { ...item, at: `${shown.join(", ")}${more}\n     ` };
-}
-
-// Pure transform: returns { output, changes, flags }.
-function migrateSource(source) {
-  const changes = [];
-  const flags = [];
-  let out = source;
-  const note = (list, line, code, message) => list.push({ line, code, message });
-
-  // 1. Renamed class: zero-duration animate -> line-synced word.
-  out = out.replace(/\.blyrics-zero-dur-animate\b/g, (_m, offset) => {
-    note(changes, lineOf(out, offset), "rename-class", ".blyrics-zero-dur-animate -> .blyrics-line-synced-word");
-    return ".blyrics-line-synced-word";
-  });
-
-  // 2. `.blyrics--animating`: on a line it still exists and must be left alone; on a
-  //    word there is no class equivalent (the engine animates the word overlay), so flag it.
-  out = replaceTokens(out, /\.blyrics--animating\b/g, (offset, text) => {
-    const compound = compoundAround(text, offset);
-    if (/blyrics--word/.test(compound)) {
-      note(flags, lineOf(text, offset), "word-active-state", "`.blyrics--word.blyrics--animating` has no equivalent: the engine now animates each word's `::after` via the Web Animations API. Remove the per-word active rule or drive it from `--blyrics-duration` / `[data-long-word]`.");
+async function migrate(target, { write, scriptDistances, viewport } = {}) {
+  const stylePath = stylePathOf(target);
+  const shown = path.relative(process.cwd(), stylePath);
+  try {
+    if (!/\.(css|rics)$/.test(stylePath)) throw new Error("Expected a .css or .rics file");
+    const source = fs.readFileSync(stylePath, "utf-8");
+    const { output, block, flags, notes } = migrateSource(source, { rics: stylePath.endsWith(".rics"), scriptDistances, viewport });
+    console.log(pc.bold(shown));
+    for (const n of notes) console.log(pc.dim(shown + ":" + n.line + " [native] " + n.message));
+    for (const f of flags) console.log(pc.yellow(shown + ":" + f.line + " [" + f.code + "] " + f.message));
+    if (block) {
+      console.log(block);
+      console.log(flags.length === 1 ? "1 item needs review." : flags.length + " items need review.");
+    } else {
+      console.log("No new @lyrics block to write.");
+      if (!source.includes(marker) && !flags.some((flag) => flag.code === "existing")) return;
     }
-    return null;
-  });
-
-  // 3. Dead timing variable `--blyrics-anim-delay`: collapse to fallback, else 0s.
-  out = out.replace(/var\(\s*--blyrics-anim-delay\s*,\s*([^()]*?)\)/g, (_m, fallback, offset) => {
-    const value = fallback.trim() || "0s";
-    note(changes, lineOf(out, offset), "dead-var", `var(--blyrics-anim-delay, ...) -> ${value} (stagger is now engine-owned)`);
-    return value;
-  });
-  out = out.replace(/var\(\s*--blyrics-anim-delay\s*\)/g, (_m, offset) => {
-    note(changes, lineOf(out, offset), "dead-var", "var(--blyrics-anim-delay) -> 0s (no fallback; kept declaration valid)");
-    return "0s";
-  });
-
-  // Flags: removed hooks that need a human decision.
-  scanFlags(out, flags, /\.blyrics--pre-animating\b/g, "removed-class", "`.blyrics--pre-animating` was removed. It reset the karaoke gradient before a line played; the engine handles that. Delete the rule.");
-  scanFlags(out, flags, /\.blyrics--break\b/g, "removed-class", "`.blyrics--break` (flex line-break spacer) was removed. Lines are normal inline text flow now; delete the rule.");
-  scanFlags(out, flags, /\.blyrics--has-trailing-space\b/g, "removed-class", "`.blyrics--has-trailing-space` was removed. Word spacing is real whitespace now; delete the rule.");
-
-  // Flags: DOM nesting changed (words are no longer direct <span> children).
-  scanFlags(out, flags, /\.blyrics-container\s*>\s*div\s*>\s*span/g, "dom-nesting", "`.blyrics-container > div > span` no longer selects words. Target `.blyrics--word` (words are nested now); translations/romanizations are `<div>`, not `<span>`.");
-  scanFlags(out, flags, /\.blyrics--line\s*>\s*span/g, "dom-nesting", "`.blyrics--line > span` no longer selects words directly. Use `.blyrics--word`, or a row wrapper (`.blyrics-line-main` / `.blyrics-background-line`).");
-  scanFlags(out, flags, /span\.blyrics--(?:translated|romanized)\b/g, "dom-nesting", "Translations/romanizations are `<div class=\"blyrics--translated blyrics-content-line\">` now, not `<span>`. Drop the `span` type selector.");
-  scanFlags(out, flags, />\s*span\s*>\s*span\.blyrics-background-lyric\b/g, "dom-nesting", "Background vocals moved to a `.blyrics-background-line` row as `.blyrics-word-group.blyrics-background-lyric`. A plain `.blyrics-background-lyric` selector still matches; this structural `> span > span` form does not.");
-
-  // Flag: `.blyrics--word::after` glow without the long-word overlay.
-  if (/\.blyrics--word\s*::?after/.test(out) && !/\.blyrics-word-highlight\b/.test(out)) {
-    const m = /\.blyrics--word\s*::?after/.exec(out);
-    note(flags, lineOf(out, m.index), "long-word-overlay", "Rules on `.blyrics--word::after` should also target `.blyrics-word-highlight`; long wrapped words render their highlight in a real `.blyrics-word-highlight` child, not `::after`.");
+    const metadataPath = path.join(path.dirname(stylePath), "metadata.json");
+    const metadata = migratedMetadata(metadataPath);
+    if (metadata) console.log("Set metadata.json minVersion to " + NATIVE_LAYOUT_VERSION);
+    if (!block && !metadata) return;
+    if (!write) {
+      console.log("Preview only. Use --write to apply.");
+      return;
+    }
+    if (block) {
+      fs.writeFileSync(stylePath, output);
+      console.log(pc.green("Wrote " + shown));
+    }
+    if (metadata) {
+      fs.writeFileSync(metadataPath, metadata);
+      console.log(pc.green("Wrote " + path.relative(process.cwd(), metadataPath)));
+    }
+  } catch (error) {
+    console.error(pc.red(shown + ":" + (error.line || 1) + " " + (error.reason || error.message)));
+    process.exitCode = 1;
   }
-
-  // Flag: flexbox layout on the lyric line (flat-CSS blocks only).
-  scanFlags(out, flags, /\.blyrics--line[^{}]*\{[^{}]*(?:display\s*:\s*flex|flex-flow|justify-content|align-content|align-items)/g, "line-layout", "The lyric line is no longer a flexbox. Agent alignment uses `text-align` + `transform-origin` (e.g. `[data-agent=\"v2\"] { text-align: right }`). Re-express any flex/justify layout on `.blyrics--line`.");
-
-  // Flag: redefined engine keyframes. The WAAPI engine no longer reads these; it
-  // builds keyframes from CSS variables, so a redefinition is silently dead.
-  scanFlags(out, flags, /@keyframes\s+blyrics-wobble\b/g, "dead-keyframe", "The engine no longer reads `@keyframes blyrics-wobble`. Translate its transform stops to `--blyrics-word-wobble-transform-{from,peak,settle,to}` (with `--blyrics-word-wobble-peak-offset` / `--blyrics-word-wobble-settle-offset`), or set `--blyrics-animate-word-wobble: 0` to disable the wobble. Otherwise the default horizontal wobble comes back.");
-  scanFlags(out, flags, /@keyframes\s+blyrics-glow\b/g, "dead-keyframe", "The engine no longer reads `@keyframes blyrics-glow`. Use `--blyrics-highlight-glow-filter-from` / `--blyrics-highlight-glow-filter-to` (and `--blyrics-glow-color`), or `--blyrics-animate-highlight-glow: 0` to disable.");
-
-  // Flag: an engine variable set on ::after only. The engine animates the word's
-  // `::after` AND a `.blyrics-word-highlight` child; set inherited vars on the word.
-  scanFlags(out, flags, /::after[^{}]*\{[^{}]*--blyrics-(?:glow-color|duration|highlight)/g, "var-on-pseudo", "This sets an engine variable on `::after`. The engine also animates a `.blyrics-word-highlight` child for long words. Set the variable on `.blyrics--word` (and `.blyrics--word[data-long-word]`) instead, so it inherits to both overlays.");
-
-  // Flag: anything the auto-pass could not simplify.
-  scanFlags(out, flags, /--blyrics-anim-delay/g, "dead-var-residual", "Leftover `--blyrics-anim-delay` reference the auto-pass could not simplify (nested fallback?). Replace it with a static delay; the engine no longer sets this variable.");
-
-  dedupeFlags(flags);
-  return { output: out, changes, flags: flags.map((f) => ({ ...f, at: `L${f.line}` })) };
 }
-
-function compoundAround(text, index) {
-  const boundary = new Set([" ", "\t", "\n", "\r", ">", "+", "~", ",", "{", "}", ";"]);
-  let start = index;
-  let depth = 0;
-  while (start > 0) {
-    const ch = text[start - 1];
-    if (ch === ")") depth++;
-    else if (ch === "(") depth--;
-    else if (depth === 0 && boundary.has(ch)) break;
-    start--;
-  }
-  let end = index;
-  depth = 0;
-  while (end < text.length) {
-    const ch = text[end];
-    if (ch === "(") depth++;
-    else if (ch === ")") depth--;
-    else if (depth === 0 && boundary.has(ch)) break;
-    end++;
-  }
-  return text.slice(start, end);
-}
-
-function lineOf(text, index) {
-  let line = 1;
-  for (let i = 0; i < index && i < text.length; i++) if (text[i] === "\n") line++;
-  return line;
-}
-
-function replaceTokens(text, regex, cb) {
-  let result = "";
-  let last = 0;
-  for (const m of text.matchAll(regex)) {
-    const replacement = cb(m.index, text);
-    if (replacement === null) continue;
-    result += text.slice(last, m.index) + replacement;
-    last = m.index + m[0].length;
-  }
-  return result + text.slice(last);
-}
-
-function scanFlags(text, flags, regex, code, message) {
-  for (const m of text.matchAll(regex)) flags.push({ line: lineOf(text, m.index), code, message });
-}
-
-function dedupeFlags(flags) {
-  const seen = new Set();
-  for (let i = flags.length - 1; i >= 0; i--) {
-    const key = `${flags[i].line}:${flags[i].code}`;
-    if (seen.has(key)) flags.splice(i, 1);
-    else seen.add(key);
-  }
-  flags.sort((a, b) => a.line - b.line);
-}
-
-// ---------------------------------------------------------------------------
-// Skill installer: writes the Better Lyrics theme skill into whichever AI
-// coding assistants the user has. The authoring guide is fetched fresh from the
-// better-lyrics repo on every install, so it never goes stale; the migration
-// guide is this package's own skills/MIGRATION.md. Detects installed assistants
-// from marker folders and pre-selects them in the prompt.
-// ---------------------------------------------------------------------------
 
 const SKILL_NAME = "better-lyrics-themes";
 const SKILL_DESCRIPTION =
-  "Better Lyrics theme development: selectors, CSS variables, DOM structure, and migration from the old animation engine and to the WebGL renderer. Use when creating, editing, or migrating a Better Lyrics theme (.rics or .css).";
+  "Better Lyrics themes. Use for authoring @lyrics or migrating current CSS and RICS to the Rust renderer.";
 const SKILL_BEGIN = "<!-- BEGIN better-lyrics-themes (create-bl-theme) -->";
 const SKILL_END = "<!-- END better-lyrics-themes (create-bl-theme) -->";
 
-// The authoring guide lives in the extension repo and is fetched fresh on every
-// install so it never drifts from the canonical version. This package owns only
-// the migration guide (skills/MIGRATION.md).
-const AUTHORING_SKILL_RAW_URLS = [
-  // Until the WebGL renderer ships, the guide that describes it is on its branch; master's is for the
-  // DOM renderer, whose advice the WebGL migration guide contradicts. Once that branch is merged
-  // and gone, master's is the one.
-  ...(IS_PRERELEASE ? ["https://raw.githubusercontent.com/better-lyrics/better-lyrics/feat/rust-renderer/STYLING-SKILL.md"] : []),
-  "https://raw.githubusercontent.com/better-lyrics/better-lyrics/master/STYLING-SKILL.md",
-];
+const AUTHORING_SKILL_RAW_URL =
+  "https://raw.githubusercontent.com/better-lyrics/better-lyrics/master/STYLING-SKILL.md";
 const AUTHORING_SKILL_DOC_URL =
   "https://github.com/better-lyrics/better-lyrics/blob/master/STYLING-SKILL.md";
 
 async function fetchAuthoringSkill() {
-  for (const url of AUTHORING_SKILL_RAW_URLS) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      const text = await res.text();
-      if (text.trim()) return text;
-    } catch {
-      return null; // Offline: the next would fail the same way.
-    }
+  try {
+    const res = await fetch(AUTHORING_SKILL_RAW_URL);
+    if (!res.ok) return null;
+    const text = await res.text();
+    return text.includes("@lyrics") ? text : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 function assistantRegistry(dir, home) {

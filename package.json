@@ -1,6 +1,6 @@
 {
   "name": "create-bl-theme",
-  "version": "1.2.0-beta.3",
+  "version": "1.2.0-beta.4",
   "description": "CLI tool to scaffold Better Lyrics themes",
   "type": "module",
   "repository": {
@@ -19,6 +19,7 @@
     "tag": "beta"
   },
   "scripts": {
+    "sync:layout": "node -e \"require('node:fs').copyFileSync('../better-lyrics/src/options/store/nativeLayout.js', 'bin/nativeLayout.js')\"",
     "start": "node bin/cli.js",
     "test": "node --test test/*.test.js"
   },
@@ -31,8 +32,12 @@
   "author": "boidushya",
   "license": "MIT",
   "dependencies": {
-    "image-size": "^2.0.2",
+    "image-size": "^2.0.3",
     "picocolors": "^1.1.1",
+    "postcss": "^8.5.35",
+    "postcss-safe-parser": "^7.1.0",
+    "postcss-scss": "^4.0.9",
+    "postcss-value-parser": "^4.2.0",
     "prompts": "^2.4.2",
     "rics": "^0.3.22"
   }
