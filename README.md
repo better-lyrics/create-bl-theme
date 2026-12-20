@@ -60,6 +60,8 @@ npx create-bl-theme migrate ./theme --write
 
 The command looks for `style.rics` first, then `style.css`. You can also pass a file directly. Preview prints the proposed `@lyrics` block and a review list with original file names and line numbers. The CLI does this locally without fetching theme fonts or running a browser.
 
+New themes target Better Lyrics 3.2.0.0. Migration previews a change to `minVersion` in the adjacent `metadata.json` and applies it with `--write`. The minimum is `3.2.0`. Higher requirements stay intact. Republish the migrated build for it to appear in the picker and marketplace.
+
 With `--write`, the CLI appends the block to the same file. It keeps the original source and leaves existing `@lyrics` blocks untouched. Parse errors stop the write. Review items still allow a partial migration, so check the list before publishing.
 
 The converter resolves RICS and CSS variables, maps typography, colors, spacing, focus, scrolling and effects, and binds supported keyframes to playback time. For example, an animation on `.blyrics--word` targets a timed `syllable`, while `.blyrics-word-group` targets the whole `word`. Rules for sync, pause and fullscreen become conditional blocks. Singer colors and alignment, viewport breakpoints, per-word opacity, text shadows, empty-state labels and fades, pre-onset styling, secondary row reveals and independent filter and opacity transitions also carry over. The converter also recognizes stage backgrounds, vertical masks, independent hover timing, pulsing text notes and SVG ring progress. The [frame audit](REGISTRY.md) compares all 29 store builds against release playback at three times each.
@@ -193,6 +195,10 @@ After your theme is registered, install the [Better Lyrics Harmonizer](https://g
 3. The registry automatically validates and publishes your update
 
 Use `create-bl-theme publish` to check your publishing status.
+
+### Updating the native layout cutoff
+
+Run `npm run sync:layout` with the Better Lyrics extension checked out at `../better-lyrics`. It copies the extension’s version constant into the CLI package so migration works offline.
 
 ## License
 

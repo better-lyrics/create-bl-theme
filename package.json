@@ -12,6 +12,7 @@
     "skills"
   ],
   "scripts": {
+    "sync:layout": "node -e \"require('node:fs').copyFileSync('../better-lyrics/src/options/store/nativeLayout.js', 'bin/nativeLayout.js')\"",
     "start": "node bin/cli.js",
     "test": "node --test"
   },

@@ -6,7 +6,7 @@ Use this workflow for CSS and RICS written for Better Lyrics 3.0.2.2. The render
 
 1. Run `npx create-bl-theme migrate ./theme`. A directory uses `style.rics` first, then `style.css`. Pass a file to override this choice.
 2. Read each `file:line [category]` message against the original source. The line refers to the declaration in the authored file, including when a mixin or loop generated multiple rules. A `[native]` note explains behavior the renderer handles directly.
-3. Run `npx create-bl-theme migrate ./theme --write` to append the proposed block. The command keeps the page CSS, font sources, comments and existing keyframes intact. Review items do not block a write. A parse failure stops the write.
+3. Run `npx create-bl-theme migrate ./theme --write` to append the proposed block. The command keeps the page CSS, font sources, comments and existing keyframes intact. An adjacent `metadata.json` gets a minimum version of `3.2.0` unless it already requires a later release. Republish after testing so the theme appears in Better Lyrics 3.2.0.0 or later. Review items do not block a write. A parse failure stops the write.
 4. Edit the generated block directly. It contains the resolved values for the selected RICS preset. Changing a source variable later will not update those values. The command leaves existing blocks alone, including hand edits. To regenerate, first save your changes and remove only the generated block and its marker.
 5. Check the diff, run `npx create-bl-theme validate ./theme` for package and host checks, then compile in the Better Lyrics editor. Test a timed track, a line-synced track and unsynced lyrics. Check pause, seek, fullscreen, mixed-direction text, long words and translations.
 
@@ -66,7 +66,7 @@ For an empty panel, the converter maps a fixed-duration fade with forwards fill 
 
 - **Scope**. Keep page selectors outside the block. Use a supported state or a focus list for lyric styling. Review singer-specific animations, compound media queries and decorative pseudo-elements. A global override could affect every singer.
 - **Variable or setting**. Check the selected preset, missing defaults, conditional declarations and cycles. Supply a literal value or an expression supported by the renderer. Recheck values after changing presets.
-- **Font**. Keep a fallback family. The CLI preserves URLs and never downloads fonts. Check the extension's allowed sources before depending on an external face.
+- **Font**. Default is the only bundled theme. It shares Satoshi with the options UI. The CLI preserves URLs and never downloads fonts. Test external fonts and script subsets with an empty cache and offline. The extension loads them on demand and can show a system-font transcript if a required file is unavailable.
 - **Declaration, animation or keyframe**. Review both the binding and any reported stop. An unsupported stop prevents the converter from binding a partial animation. Replace 3D motion, infinite loops and CSS-specific effects with supported channels where appropriate.
 
 A clean migration means no unresolved mappings were detected. Verify fonts, timing and appearance in playback before publishing.

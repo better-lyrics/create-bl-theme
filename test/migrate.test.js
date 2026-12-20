@@ -86,6 +86,12 @@ test("leaves existing blocks intact and ignores strings and comments", () => {
   assert.ok(css(input.split("\n")[0]).block);
 });
 
+test("the packaged cutoff matches the extension when both projects are checked out", (t) => {
+  const source = new URL("../../better-lyrics/src/options/store/nativeLayout.js", import.meta.url);
+  if (!fs.existsSync(source)) return t.skip("standalone checkout");
+  assert.equal(fs.readFileSync(new URL("../bin/nativeLayout.js", import.meta.url), "utf8"), fs.readFileSync(source, "utf8"));
+});
+
 test("preview, write and repeat are safe for a directory and a single file", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "migrate-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -100,18 +106,35 @@ test("preview, write and repeat are safe for a directory and a single file", (t)
   const source = ".blyrics--line {\n color: red;\n outline: none;\n}";
   fs.writeFileSync(rics, source);
   fs.writeFileSync(file, source);
+  const metadata = path.join(dir, "metadata.json");
+  const original = { id: "example", minVersion: "3.2.0.5", version: "2.1.0" };
+  fs.writeFileSync(metadata, JSON.stringify(original));
+  const read = () => JSON.parse(fs.readFileSync(metadata, "utf8"));
   const preview = run(".");
+  assert.match(preview.stdout, /minVersion to 3\.2\.0/);
+  assert.deepEqual(read(), original);
   assert.equal(preview.status, 0, preview.stderr);
   assert.match(preview.stdout, /style.rics:3 .*outline/);
   assert.equal(fs.readFileSync(rics, "utf8"), source);
   assert.equal(run("--write", ".").status, 0);
+  assert.deepEqual(read(), { ...original, minVersion: "3.2.0" });
   const written = fs.readFileSync(rics, "utf8");
+  fs.writeFileSync(metadata, JSON.stringify({ id: "example" }));
+  assert.equal(run(".", "--write").status, 0);
+  assert.equal(read().minVersion, "3.2.0");
+  fs.writeFileSync(metadata, JSON.stringify({ minVersion: "3.2.1" }));
   assert.ok(written.startsWith(source) && written.includes("@lyrics"));
   assert.equal(run(".", "--write").status, 0);
   assert.equal(fs.readFileSync(rics, "utf8"), written);
   assert.equal(fs.readFileSync(file, "utf8"), source);
   assert.equal(run(file, "--write").status, 0);
   assert.match(fs.readFileSync(file, "utf8"), /@lyrics/);
+  assert.equal(read().minVersion, "3.2.1");
+  fs.writeFileSync(file, source);
+  fs.writeFileSync(metadata, "{");
+  assert.equal(run(file, "--write").status, 1);
+  assert.equal(fs.readFileSync(file, "utf8"), source);
+  fs.unlinkSync(metadata);
   fs.writeFileSync(file, ".blyrics--line {");
   assert.equal(run(file, "--write").status, 1);
   assert.equal(fs.readFileSync(file, "utf8"), ".blyrics--line {");

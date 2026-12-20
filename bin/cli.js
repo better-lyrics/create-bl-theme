@@ -9,6 +9,7 @@ import { fileURLToPath } from "url";
 import { imageSize } from "image-size";
 import { execSync, spawn } from "child_process";
 import { compileWithDetails } from "rics";
+import { NATIVE_LAYOUT_VERSION } from "./nativeLayout.js";
 import { marker, migrateSource } from "./migrate.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -339,7 +340,7 @@ async function create(targetDir) {
     id: response.id,
     title: response.title,
     creators: [response.creator],
-    minVersion: "2.0.5.6",
+    minVersion: NATIVE_LAYOUT_VERSION,
     hasShaders: response.hasShaders,
     version: "1.0.0",
     tags: response.tags,
@@ -1049,6 +1050,22 @@ async function bump(typeOrDir, dirArg) {
 }
 
 // ---------------------------------------------------------------------------
+function migratedMetadata(file) {
+  if (!fs.existsSync(file)) return null;
+  const original = fs.readFileSync(file, "utf8");
+  const metadata = JSON.parse(original);
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    throw new Error("Expected an object in metadata.json");
+  }
+  const parts = String(metadata.minVersion ?? "").split("-")[0].split(".").map(Number);
+  const floor = NATIVE_LAYOUT_VERSION.split(".").map(Number);
+  const difference = floor.map((value, i) => (parts[i] || 0) - value).find(Boolean);
+  if (difference > 0 || (difference === undefined && !parts[3])) return null;
+  metadata.minVersion = NATIVE_LAYOUT_VERSION;
+  const indent = original.match(/\n([ \t]+)"/)?.[1] ?? 2;
+  return JSON.stringify(metadata, null, indent) + "\n";
+}
+
 async function migrate(target, { write, scriptDistances, viewport } = {}) {
   const resolved = path.resolve(process.cwd(), target);
 
@@ -1079,18 +1096,29 @@ async function migrate(target, { write, scriptDistances, viewport } = {}) {
     console.log(pc.bold(shown));
     for (const n of notes) console.log(pc.dim(shown + ":" + n.line + " [native] " + n.message));
     for (const f of flags) console.log(pc.yellow(shown + ":" + f.line + " [" + f.code + "] " + f.message));
-    if (!block) {
+    if (block) {
+      console.log(block);
+      console.log(flags.length === 1 ? "1 item needs review." : flags.length + " items need review.");
+    } else {
       console.log("No new @lyrics block to write.");
-      return;
+      if (!source.includes(marker) && !flags.some((flag) => flag.code === "existing")) return;
     }
-    console.log(block);
-    console.log(flags.length === 1 ? "1 item needs review." : flags.length + " items need review.");
+    const metadataPath = path.join(path.dirname(stylePath), "metadata.json");
+    const metadata = migratedMetadata(metadataPath);
+    if (metadata) console.log("Set metadata.json minVersion to " + NATIVE_LAYOUT_VERSION);
+    if (!block && !metadata) return;
     if (!write) {
       console.log("Preview only. Use --write to apply.");
       return;
     }
-    fs.writeFileSync(stylePath, output);
-    console.log(pc.green("Wrote " + shown));
+    if (block) {
+      fs.writeFileSync(stylePath, output);
+      console.log(pc.green("Wrote " + shown));
+    }
+    if (metadata) {
+      fs.writeFileSync(metadataPath, metadata);
+      console.log(pc.green("Wrote " + path.relative(process.cwd(), metadataPath)));
+    }
   } catch (error) {
     console.error(pc.red(shown + ":" + (error.line || 1) + " " + (error.reason || error.message)));
     process.exitCode = 1;
