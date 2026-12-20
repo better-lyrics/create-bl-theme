@@ -70,7 +70,7 @@ test("a theme with only cheap features rates low", () => {
   assert.ok(report.features.every((f) => f.cost === "low"));
 });
 
-test("the command prints JSON for a .rics theme, migrate's block included", () => {
+test("the command prints JSON for a .rics theme", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "create-bl-theme-"));
   try {
     fs.writeFileSync(path.join(dir, "style.rics"), "$blur: 2px;\n.blyrics-container { --blyrics-line-blur: 0 #{$blur}; }\n");
@@ -91,10 +91,10 @@ test("an unmigrated theme is said to be one", () => {
     const run = (...args) => spawnSync(process.execPath, [CLI, "perf", file, ...args], { encoding: "utf8" }).stdout;
     fs.writeFileSync(file, ".blyrics--line:not(.blyrics--active) { filter: blur(2px) }\n");
     assert.equal(JSON.parse(run("--json")).migrated, false);
-    assert.match(run(), /migrate would still change this theme/);
+    assert.match(run(), /before the first @lyrics/);
     spawnSync(process.execPath, [CLI, "migrate", file, "--write"], { encoding: "utf8" });
     assert.equal(JSON.parse(run("--json")).migrated, true);
-    assert.doesNotMatch(run(), /migrate would still change this theme/);
+    assert.match(run(), /before the first @lyrics/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -114,14 +114,14 @@ test("distance lists are rated as the container reads them", () => {
   assert.ok(!ids(".blyrics--line { --blyrics-line-opacity: 1 0.5 }").includes("line-opacity"));
 });
 
-test("a theme migrate would not change counts as migrated, with no block", () => {
+test("a source theme without @lyrics is not migrated", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "create-bl-theme-"));
   try {
     const file = path.join(dir, "style.css");
     fs.writeFileSync(file, ".blyrics-container { --blyrics-font-size: 2rem }\n");
     const run = (...args) => spawnSync(process.execPath, [CLI, "perf", file, ...args], { encoding: "utf8" }).stdout;
-    assert.equal(JSON.parse(run("--json")).migrated, true);
-    assert.doesNotMatch(run(), /migrate would still change this theme/);
+    assert.equal(JSON.parse(run("--json")).migrated, false);
+    assert.match(run(), /before the first @lyrics/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -152,11 +152,11 @@ test("distance list numbers are read as the renderer reads them", () => {
   assert.ok(!ids(".blyrics-container { --blyrics-line-blur: 0 2PX }").includes("line-blur"));
 });
 
-test("a theme the old engine's fixes would still change is not migrated", () => {
+test("quoted and commented blocks do not mark a theme as migrated", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "create-bl-theme-"));
   try {
     const file = path.join(dir, "style.css");
-    fs.writeFileSync(file, ".blyrics-zero-dur-animate { font-weight: 700 }\n");
+    fs.writeFileSync(file, "/* @lyrics {} */ .example { content: '@lyrics {' }\n");
     const { stdout } = spawnSync(process.execPath, [CLI, "perf", file, "--json"], { encoding: "utf8" });
     assert.equal(JSON.parse(stdout).migrated, false);
   } finally {
