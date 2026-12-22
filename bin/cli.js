@@ -8,6 +8,7 @@ import os from "os";
 import { fileURLToPath } from "url";
 import { imageSize } from "image-size";
 import { execSync, spawn } from "child_process";
+import { validateRics } from "./validate.js";
 import { compileWithDetails } from "rics";
 import { NATIVE_LAYOUT_VERSION } from "./nativeLayout.js";
 import { perfReport } from "./perf.js";
@@ -648,23 +649,9 @@ async function validate(dir) {
     } else {
       // Validate RICS syntax
       try {
-        const start = ricsSource.lastIndexOf(marker);
-        const migrated = start >= 0 && ricsSource.slice(start + marker.length).trimStart().startsWith("@lyrics");
-        const result = compileWithDetails(migrated ? ricsSource.slice(0, start) : ricsSource);
-        if (migrated) warnings.push("Check the generated @lyrics block in the Better Lyrics editor. This validates only the host RICS.");
-        if (result.errors && result.errors.length > 0) {
-          for (const err of result.errors) {
-            const location = err.start
-              ? ` (line ${err.start.line}, column ${err.start.column})`
-              : "";
-            errors.push(`style.rics: ${err.message}${location}`);
-          }
-        }
-        if (result.warnings && result.warnings.length > 0) {
-          for (const warn of result.warnings) {
-            warnings.push(`style.rics: ${warn.message || warn}`);
-          }
-        }
+        const result = validateRics(ricsSource);
+        errors.push(...result.errors);
+        warnings.push(...result.warnings);
       } catch (e) {
         errors.push(`style.rics: Failed to compile - ${e.message}`);
       }
@@ -708,7 +695,7 @@ async function validate(dir) {
 
           // Only warn if aspect ratio differs from recommended 16:9
           if (aspectRatio !== recommendedAspectRatio) {
-            warnings.push(`${pc.bold(image)}: ${width}x${height} (aspect ratio ${aspectRatio})`);
+            warnings.push(`${pc.bold(image)}: ${width}x${height} (aspect ratio ${aspectRatio}, recommended 16:9)`);
           }
         } catch (e) {
           // Handle corrupted or unreadable images
@@ -768,11 +755,7 @@ async function validate(dir) {
     }
     if (warnings.length > 0) {
       console.log(pc.yellow(pc.bold("\n  Warnings:")));
-      console.log(pc.yellow("  Non-standard aspect ratios (recommended: 16:9)"));
       warnings.forEach((w) => console.log(pc.yellow(`    - ${w}`)));
-      console.log();
-      console.log(pc.dim(pc.yellow("  This is just a suggestion - your images will still work fine!")));
-      console.log(pc.dim(pc.yellow("  Different aspect ratios can be intentional for your theme's design.")));
     }
   }
 

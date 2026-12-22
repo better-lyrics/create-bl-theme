@@ -43,11 +43,14 @@ create-bl-theme validate https://github.com/username/theme-repo
 
 The validator checks:
 - Required files (metadata.json, style.rics or style.css, images/)
-- RICS syntax validation (for .rics files)
+- Host RICS throughout `style.rics`, including rules after `@lyrics`
+- Every top-level `@lyrics` block using the bundled Better Lyrics compiler, with or without a migration marker
 - Valid JSON structure and required fields
 - Semver version format
 - Image integrity (detects corrupted files)
 - Image dimensions (recommends 1280x720, but other sizes work fine)
+
+Local validation works offline. Errors fail validation. Warnings, including overlapping animations, are advisory. Both compilers report one-based lines and columns in the original file. Use the editor to preview the result during playback.
 
 ### Migrate a Better Lyrics 3.1.x theme to 3.2
 
@@ -61,7 +64,7 @@ npx create-bl-theme@beta validate ./theme
 
 Review the preview before writing. The CLI appends native lyric rules to the stylesheet, preserves page styles and existing `@lyrics` blocks, and raises the minimum version in an adjacent `metadata.json` to `3.2.0` unless it already requires a newer release.
 
-Compile the result in the Better Lyrics editor and test playback before republishing. The 3.2.0.0 picker hides builds targeting older releases. See the [migration guide](skills/MIGRATION.md) for mapping details and the [registry audit](REGISTRY.md) for coverage.
+Run `validate` and test playback before republishing. The 3.2.0.0 picker hides builds targeting older releases. See the [migration guide](skills/MIGRATION.md) for mapping details and the [registry audit](REGISTRY.md) for coverage.
 
 The optional `create-bl-theme perf ./theme --json` command estimates effects from 3.1 source variables only. It cannot predict the cost of native `@lyrics` rules.
 
