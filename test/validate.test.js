@@ -48,3 +48,50 @@ test("syntax recovery never drops an extra brace or unclosed string", () => {
     assert.match(errors[0], /line 2, column 1/);
   }
 });
+
+test("migrate and validate share the compiler's seconds fixes", async () => {
+  const { migrateSource } = await import("../bin/migrate.js");
+  const host = 'a { content: "🎵 early-seconds: 0.67"; }\r\n';
+  const source = host + "@lyrics { scroll { early-seconds: 0.67; } panel { lyric-ending-threshold-s: 0; } }";
+  assert.match(validateRics(source).errors[0], /early: 670ms/);
+  const { output } = migrateSource(source);
+  assert.equal(output, host + "@lyrics { scroll { early: 670ms; } panel { lyric-ending-threshold: 0ms; } }");
+  assert.equal(migrateSource(output).output, output);
+  assert.deepEqual(validateRics(output).errors, []);
+  assert.match(migrateSource("/* blyrics-early-scroll-consider-s = 0.67; */").block, /early: 670ms/);
+});
+
+test("old bare zero wobble used the one-second fallback only in legacy themes", async () => {
+  const { migrateSource } = await import("../bin/migrate.js");
+  const source = "@lyrics { scroll { early-seconds: 0.67; } word { wobble-duration: 0; } }";
+  const modern = source.replace("early-seconds: 0.67", "early: 670ms");
+  assert.equal(migrateSource(source).output, modern.replace("duration: 0", "duration: 1000ms"));
+  assert.equal(migrateSource(modern).output, modern);
+});
+
+test("migrate converts all six second-based settings in one pass", async () => {
+  const { migrateSource } = await import("../bin/migrate.js");
+  const source = `@lyrics {
+  scroll { early-seconds: 0.67; }
+  panel {
+    passive-scroll-seconds-per-line: 3;
+    passive-scroll-bottom-pause-s: 1.5;
+    passive-scroll-top-pause-s: 0;
+    passive-scroll-reset-duration-s: 0.25;
+    lyric-ending-threshold-s: 2;
+  }
+}`;
+  const { output } = migrateSource(source);
+  assert.equal(output, `@lyrics {
+  scroll { early: 670ms; }
+  panel {
+    passive-scroll-line-duration: 3000ms;
+    passive-scroll-bottom-pause: 1500ms;
+    passive-scroll-top-pause: 0ms;
+    passive-scroll-reset-duration: 250ms;
+    lyric-ending-threshold: 2000ms;
+  }
+}`);
+  assert.deepEqual(validateRics(output).errors, []);
+  assert.equal(migrateSource(output).output, output);
+});

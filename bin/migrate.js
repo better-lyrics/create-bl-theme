@@ -1,6 +1,8 @@
+import { compile_lyrics } from "@braccato/theme-compiler";
 import { focusVariables } from "./focus.js";
 import { portable } from "./portable.js";
 import postcss from "postcss";
+import scss from "postcss-scss";
 import { browsing } from "./browsing.js";
 import { stagePlates, pastExits } from "./plates.js";
 import { clippedPlate } from "./plate.js";
@@ -1086,6 +1088,28 @@ export function lyricsStart(source, rics) {
   return clean.search(/@lyrics\s*\{/);
 }
 
+function migrateTimes(source) {
+  const { blocks, errors } = compile_lyrics(source);
+  const fixes = errors.filter(
+    ({ code, replacement }) => code === "LY002" && replacement?.endsWith("ms") && replacement.includes(": "),
+  );
+  if (fixes.length) {
+    for (const { from, to } of blocks) {
+      const block = source.slice(from, to);
+      if (!block.includes("wobble-duration")) continue;
+      scss.parse(block).walkDecls("wobble-duration", (decl) => {
+        if (decl.parent.selector !== "word" || decl.value !== "0") return;
+        const start = from + decl.source.start.offset + decl.prop.length + decl.raws.between.length;
+        fixes.push({ from: start, to: start + 1, replacement: "1000ms" });
+      });
+    }
+  }
+  for (const { from, to, replacement } of fixes.sort((a, b) => b.from - a.from)) {
+    source = source.slice(0, from) + replacement + source.slice(to);
+  }
+  return source;
+}
+
 export function migrateSource(source, { rics = true, scriptDistances = false, viewport } = {}) {
   const flags = [],
     seen = new Set(),
@@ -1105,6 +1129,8 @@ export function migrateSource(source, { rics = true, scriptDistances = false, vi
   if (source.length > 1048576) throw new Error("Theme exceeds the 1 MiB size limit");
   const existing = lyricsStart(source, rics);
   if (existing >= 0) {
+    const output = migrateTimes(source);
+    if (output !== source) return { ...unchanged, output, block: output.slice(existing) };
     if (!source.includes(marker))
       issue(
         source.slice(0, existing).split("\n").length,
@@ -1191,7 +1217,7 @@ export function migrateSource(source, { rics = true, scriptDistances = false, vi
     const body = render(fields);
     pieces.push(state.length ? "when " + state.join(" and ") + " {\n" + indent(body) + "\n}" : body);
   }
-  const block = "@lyrics {\n" + indent(pieces.join("\n\n")) + "\n}";
+  const block = migrateTimes("@lyrics {\n" + indent(pieces.join("\n\n")) + "\n}");
   const newline = source.includes("\r\n") ? "\r\n" : "\n";
   const output = source + ("\n\n" + marker + "\n" + block + "\n").replaceAll("\n", newline);
   if (output.length > 1048576) throw new Error("Migration would exceed the 1 MiB theme size limit");

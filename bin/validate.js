@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
 import { Input } from "postcss";
 import tokenize from "postcss-scss/lib/scss-tokenize";
 import { compileWithDetails, defaultConfig } from "rics";
-import { compile_lyrics, initSync } from "./compiler/lyrics_theme.js";
+import { compile_lyrics } from "@braccato/theme-compiler";
 
 function format(message, start) {
   const location = start ? ` (line ${start.line}, column ${start.column + 1})` : "";
@@ -50,7 +49,6 @@ export function validateRics(source) {
   let trailingError;
   if (source.includes("@lyrics")) {
     if (source.length > defaultConfig.maxInputSize) throw new Error("Theme exceeds the RICS size limit");
-    initSync({ module: readFileSync(new URL("./compiler/lyrics_theme_bg.wasm", import.meta.url)) });
     const input = new Input(source);
     const report = ({ code, message, from, help }) => {
       const { line, col } = input.fromOffset(from);

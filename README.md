@@ -44,11 +44,13 @@ create-bl-theme validate https://github.com/username/theme-repo
 The validator checks:
 - Required files (metadata.json, style.rics or style.css, images/)
 - Host RICS throughout `style.rics`, including rules after `@lyrics`
-- Every top-level `@lyrics` block using the bundled Better Lyrics compiler, with or without a migration marker
+- Every top-level `@lyrics` block using `@braccato/theme-compiler`, with or without a migration marker
 - Valid JSON structure and required fields
 - Semver version format
 - Image integrity (detects corrupted files)
 - Image dimensions (recommends 1280x720, but other sizes work fine)
+
+Run `migrate --write` to update old seconds declarations inside existing lyrics blocks. For example, `early-seconds: 0.67` becomes `early: 670ms`. Validation suggests the same edit.
 
 Local validation works offline. Errors fail validation. Warnings, including overlapping animations, are advisory. Both compilers report one-based lines and columns in the original file. Use the editor to preview the result during playback.
 

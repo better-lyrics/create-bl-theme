@@ -32,6 +32,7 @@
   "author": "boidushya",
   "license": "MIT",
   "dependencies": {
+    "@braccato/theme-compiler": "0.1.0-beta.0",
     "image-size": "^2.0.3",
     "picocolors": "^1.1.1",
     "postcss": "^8.5.35",
